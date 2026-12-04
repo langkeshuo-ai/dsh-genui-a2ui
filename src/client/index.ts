@@ -41,6 +41,7 @@ import {
   parseA2uiEnabledFromStatusText,
   resolveLatestA2uiCommandState,
 } from './shell/turn-surfaces.ts'
+import { ArchGraphFence } from './shell/ArchGraphFence.tsx'
 
 export const inject = ['slots', 'sessions', 'uiConversation']
 
@@ -391,6 +392,22 @@ export function apply(ctx: Context, config: ClientConfig = {}): void {
       }) as never,
     )
   }
+
+  ctx.effect(
+    () =>
+      slots.inject('conversation.chat.markdown.fence', () =>
+        slots.register(
+          {
+            name: 'conversation.chat.markdown.fence',
+            id: 'arch-graph',
+            key: 'arch-graph',
+            order: 0,
+          },
+          ArchGraphFence,
+        ),
+      ),
+    'dsh-genui-a2ui: arch-graph fence',
+  )
 
   ctx.effect(
     () =>

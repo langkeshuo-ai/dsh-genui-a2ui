@@ -100,14 +100,15 @@ describe('Prompt optimizations & cross-restart update=true hydration', () => {
   })
 
   it('injects systemPrompt section when ON and emits 0 tokens when OFF, restricted, or in subagent', () => {
-    let registeredSection:
-      | {
+    let registeredSection: | {
           name: string
           order: number
           interpolate?: boolean
           text: (ctx: { scope?: unknown; toolSet?: unknown }) => string
         }
       | undefined
+    let archGraphSection: typeof registeredSection
+    const capturedSections: NonNullable<typeof registeredSection>[] = []
     let renderWhen: ((ctx: { agent?: unknown }) => boolean) | undefined
     let toggleCmd:
       | ((inv: { agent?: { session?: { id?: string } }; rawInput: string }) => { kind: string })
@@ -129,7 +130,9 @@ describe('Prompt optimizations & cross-restart update=true hydration', () => {
           },
           systemPrompt: {
             section: (sec: typeof registeredSection) => {
-              registeredSection = sec
+              if (sec?.name === SYSTEM_PROMPT_SECTION_NAME) registeredSection = sec
+              else archGraphSection = sec
+              if (sec) capturedSections.push(sec)
               return () => {}
             },
           },
@@ -153,6 +156,8 @@ describe('Prompt optimizations & cross-restart update=true hydration', () => {
     expect(registeredSection?.name).toBe(SYSTEM_PROMPT_SECTION_NAME)
     expect(registeredSection?.order).toBe(SYSTEM_PROMPT_SECTION_ORDER)
     expect(registeredSection?.interpolate).toBe(false)
+    expect(archGraphSection).toBeDefined()
+    expect(capturedSections).toHaveLength(2)
 
     const mainAgent = { session: { id: 'sess-prompt' } }
     expect(renderWhen?.({ agent: mainAgent })).toBe(true)

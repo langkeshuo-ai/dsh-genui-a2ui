@@ -65,3 +65,5 @@ export {
   SurfaceGroupView,
   type SurfaceGroupViewProps,
 } from '../runtime/SurfaceView.tsx'
+export { ArchGraphFenceRuntime } from '../runtime/ArchGraphView.tsx'
+

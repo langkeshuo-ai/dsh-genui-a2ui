@@ -105,7 +105,7 @@ describe('Issue 1 & Issue 2 regression suite: dynamic skill unregistration and b
           },
           systemPrompt: {
             section: (sec: NonNullable<typeof promptSection>) => {
-              promptSection = sec
+              if (!promptSection) promptSection = sec
               return () => {}
             },
           },

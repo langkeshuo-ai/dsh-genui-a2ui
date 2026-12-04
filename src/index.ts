@@ -3,6 +3,11 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { z } from 'zod'
+import {
+  ARCH_GRAPH_PROMPT_SECTION_NAME,
+  ARCH_GRAPH_PROMPT_SECTION_ORDER,
+  ARCH_GRAPH_SYSTEM_PROMPT,
+} from './host/arch-graph-prompt.ts'
 import { createAskTool, PendingAskRegistry } from './host/ask-tool.ts'
 import { createGenerator, RENDER_TOOL, SurfaceSessions } from './host/generator.ts'
 import { DOMAIN_SKILL_META, SKILL_DOMAINS, type SkillDomain } from './host/prompt-compact.ts'
@@ -387,6 +392,16 @@ export function apply(ctx: Context, config: Config = {}): void {
           },
         }),
       'dsh-genui-a2ui: system prompt guidance',
+    )
+    promptCtx.effect(
+      () =>
+        systemPrompt.section({
+          name: ARCH_GRAPH_PROMPT_SECTION_NAME,
+          order: ARCH_GRAPH_PROMPT_SECTION_ORDER,
+          interpolate: false,
+          text: () => ARCH_GRAPH_SYSTEM_PROMPT,
+        }),
+      'dsh-genui-a2ui: arch-graph system prompt',
     )
   })
 
