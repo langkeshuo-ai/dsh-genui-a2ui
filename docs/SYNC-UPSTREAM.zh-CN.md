@@ -6,6 +6,23 @@
 
 > 固化于 2026-12-05（首次执行即 v0.5.16→v0.5.17）。下游同步只需替换版本号，其余命令与判断逐条照抄。
 
+## 已拍板决定（2026-12-05，个人自用，不再逐次确认）
+
+| 编号 | 事项 | 最终采用 | 落地位置 |
+| --- | --- | --- | --- |
+| 决定 1 | 维护文档归属 | 本文件 `HANDOFF.md` 为**真源**（未来会话必读入口），fork 仓库 `docs/SYNC-UPSTREAM.zh-CN.md` 为**镜像**；改真源后用第四节末尾的抽取命令重新生成镜像，两份必须逐字一致 | 本节 + 十四 收尾 |
+| 决定 2 | 体积红线 | **不写死**，每次同步以仓库 `.bundle-budget.json` 实际值为准；上游抬高上限就跟随，并把新数值回写本流程表格 | 五 门禁校验 |
+| 决定 3 | 纯依赖升级是否重装 | **一律重装**：只要有新提交（含纯 `chore(deps...)`），就走完打包与替换安装，不允许出现仓库与已装不一致 | 一 判断依据 |
+| 决定 4 | 假失败甄别是否可改测试文件 | **允许临时改，跑完必须还原**，并用 `git status --short` 为空作硬保险；测试文件的任何改动**一律不得提交** | 六 6.1 |
+| 决定 5 | 备份保留份数 | **只保留最近 3 份**（每份约 6 MB）；删除旧备份前先列出精确路径，不擅自删 | 八 备份 |
+| 决定 6 | 是否向上游提 PR | **永不提 PR，长期自维护 fork**。个人自用，不向 `Geekhyt/dsh-genui-a2ui` 提交 PR，也不创建任何 PR；上游更新只走本地合并 | 十四 收尾 |
+
+镜像生成命令（决定 1，在 `dsh-maintenance/` 目录执行，改完真源后跑一次）：
+
+```bash
+{ echo "# 同步上游更新标准流程"; echo; echo "> 本文件由 \`dsh-maintenance/HANDOFF.md\` 的「标准流程：同步上游更新」整段同步而来，内容逐字一致；改动时以 HANDOFF.md 为准，改完重新生成本文件。"; echo; sed -n '/^# 标准流程：同步上游更新/,/^### 遗留 \/ 下一步/p' HANDOFF.md | sed '$d'; } > /c/Users/C/Documents/dsh-genui-a2ui/docs/SYNC-UPSTREAM.zh-CN.md
+```
+
 ## 〇 环境与前置
 
 | 项 | 值 |
@@ -38,7 +55,7 @@ git diff --stat HEAD...upstream/main | tail -30  # 改了哪些文件
 
 **判断依据（逐条看，不看就不许往下走）**：
 
-1. `HEAD..upstream/main` 计数为 `0` → 已最新，直接结束，不打包不安装。
+1. `HEAD..upstream/main` 计数为 `0` → 已最新，直接结束，不打包不安装。**只要有提交（含纯 `chore(deps...)` 依赖升级）就一律走完打包与替换安装，不允许仓库与已装不一致 —— 决定 3。**
 2. 提交全是 `chore(deps...)` / `chore(ci...)` → 低风险，照常合并。
 3. 出现 `feat:` / `fix:` / `chore(release)` → 是中版本，合并后必须完整跑门禁与测试（不可跳过）。
 4. `git diff --stat` 里出现自研区文件（`src/shared/arch-graph-spec.ts`、`src/client/runtime/ArchGraphView.tsx`、`src/client/shell/ArchGraphFence.tsx`、`src/client/chunks/runtime-chunk.ts`、`src/host/arch-graph-prompt.ts`、`src/client/index.ts`、`src/index.ts`）→ 冲突概率高，合并后「三 自检」必须逐条核，不能只看有没有冲突标记。
@@ -136,6 +153,8 @@ npm run check:bundle
 | `lib/client.echarts.js` | 950000 B | 315000 B | 图表引擎，按需加载 |
 | `lib/client.mermaid.js` | 2960000 B | 780000 B | 流程图引擎，按需加载 |
 
+**红线上限跟随上游（决定 2）**：上表数值是一次快照，**判断以仓库 `.bundle-budget.json` 的实际值为准**，不要背数字。每次同步前跑 `node -e "console.log(require('./.bundle-budget.json').chunks)"` 看当前值；上游抬高上限就跟随（上游自己会调，如 0.5.17 把 client.js 从 83000 抬到 85000），并把新数值回写到上表。另有绝对硬顶 `100 * 1024` B（`HARD_MAX_CLIENT_RAW_BYTES`），任何情况下都不得突破。
+
 **runtime 懒加载约束（加代码前先看这条）**：任何新增的前端逻辑**不得**直接进冷启动块。正确路径是三件套——
 ① 实现放 `src/client/runtime/`；② 在 `src/client/chunks/runtime-chunk.ts` 加一条 `export { X } from '../runtime/X.tsx'`；③ 在 `src/client/shell/` 放一个薄壳，用 `useSyncExternalStore` 订阅 runtime 块（照抄 `ArchGraphFence.tsx`），冷启动只加载薄壳。
 反例教训：把渲染器直接写进冷启动块，`client.js` 涨到 92877 B（超 85000 B 上限），构建被门禁直接拒绝；挪进 runtime 块后回落到 82.4 KB。
@@ -178,6 +197,8 @@ git checkout -- tests/echarts-svg-whitebox.spec.ts tests/deterministic-replay-fu
 git status --short    # 判断依据：输出为空，工作树必须干净
 ```
 
+**另一条硬规矩（决定 4）**：为甄别假失败而改的测试文件，**一律不得提交**。还原后必须 `git status --short` 为空，再进入第七步；提交里出现 `tests/` 的临时改动即视为违规。
+
 ## 七 打包
 
 ```bash
@@ -212,6 +233,8 @@ Copy-Item "$root\node_modules\dsh-genui-a2ui" -Destination "$bk\dsh-genui-a2ui" 
 ```
 
 判断依据：输出备份路径且文件数 ≈ 22（含已装包目录本体）。**没备份不许执行第九步**。
+
+**保留策略（决定 5）**：`backups\a2ui-*` 只保留**最近 3 份**（每份约 6 MB）。删除更早的备份前，先把精确路径列给用户看，得到确认再删；不要在同步流程里顺手删。
 
 ## 九 替换安装（两阶段，必须串行）
 
@@ -281,4 +304,5 @@ git log -1 --format='%h %s'        # 本地 HEAD
 1. 更新本文件「当前状态」：写明合并了哪个版本、合并提交号、备份路径、测试数字。
 2. 若上游改动了 `package.json` 的 version，同步更新 `C:\Users\C\.dsh\pkgs\` 里保留的 tgz 命名认知（旧的不要急着删，留着当回退包）。
 3. 提醒用户重启客户端（前端换新必须重启）。
+4. **不向上游提 PR，也不创建任何 PR（决定 6）**：本 fork 为个人自用，上游更新只在本地合并、只推自己的 `origin`。不要给 `Geekhyt/dsh-genui-a2ui` 开 PR，也不要用 `gh pr create` 造任何 PR；arch-graph 长期自维护。
 
