@@ -130,6 +130,7 @@ const COMPACT_FUNCTIONS_SECTION = [
   '• pluralize(value, zero?, one?, two?, few?, many?, other) — Selects string by count (`other` required; use named args e.g. `pluralize($/n, one="item", other="items")`).',
   '• required(value) / email(value) / regex(value, pattern) / length(value, min?, max?) / numeric(value, min?, max?) — `?check` validators.',
   '• copyText(text) / openUrl(url) — Client clipboard copy & browser link actions.',
+  '• @index(offset?) — 0-based item index inside a `_template(...)` list (system function, default `offset=0`).',
 ].join('\n')
 
 function compactFunctionsSection(rawFnSec: string): string {
@@ -208,6 +209,18 @@ function compactComponentBlock(block: string): string {
       'Array of child component IDs or `_template($/list, item)`.',
     )
     .replace(
+      /The ID of the single child component to be rendered inside the card\. To display multiple elements, you MUST wrap them in a layout component \(like Column or Row\) and pass that container's ID here\. Do NOT pass multiple IDs or a non-existent ID\./g,
+      'Single child component ID (wrap multiple items in Column/Row).',
+    )
+    .replace(
+      /A hint for the button style\. If omitted, a default button style is used\. 'primary' indicates this is the main call-to-action button\. 'borderless' means the button has no visual border or background, making its child content appear like a clickable link\. /g,
+      'Button style hint. ',
+    )
+    .replace(
+      /Use 'spaceBetween' to push items to the edges(?: \(e\.g\. header at top, footer at bottom\))?, or 'start'\/'end'\/'center' to pack them together\. /g,
+      '',
+    )
+    .replace(
       /The ID of the child component to render(?: inside [^.\n]+)?\./g,
       'Child component ID.',
     )
@@ -222,6 +235,8 @@ interface ParsedPromptSections {
   readonly functionsSection: string
   readonly catalogInstructions: string
 }
+
+const SYSTEM_FUNCTIONS_SECTION_RE = /\n## System Functions\n[\s\S]*?(?=\n## |$)/
 
 function parsePromptSections(raw: string): ParsedPromptSections {
   const normalized = raw.replace(PLURALIZE_VERBOSE_BLOCK, COMPACT_PLURALIZE)
@@ -243,7 +258,10 @@ function parsePromptSections(raw: string): ParsedPromptSections {
     }
   }
 
-  const beforeComponents = normalized.slice(0, compIdx)
+  const beforeComponents = normalized
+    .slice(0, compIdx)
+    .replace(SYSTEM_FUNCTIONS_SECTION_RE, '\n')
+    .replace(/\n{3,}/g, '\n\n')
   const compBody = normalized.slice(compIdx + compMarker.length, fnIdx)
   const fnBody = instIdx !== -1 ? normalized.slice(fnIdx, instIdx) : normalized.slice(fnIdx)
   const catalogInstructions = instIdx !== -1 ? normalized.slice(instIdx) : ''

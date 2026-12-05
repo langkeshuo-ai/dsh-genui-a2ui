@@ -1,11 +1,12 @@
 import type { ActionDispatchOptions } from '@a2ui/web_core/v1_0'
-import { useContext, useMemo } from 'react'
+import { useContext, useMemo, useRef } from 'react'
 import {
   EntityHeaderApi,
   MatrixApi,
   ResultApi,
   ScheduleApi,
 } from '../../../shared/catalog-schema.ts'
+import { useHorizontalScrollEdges } from '../../dom-hooks.ts'
 import { useRuntimeMessages } from '../../i18n.ts'
 import { DshButton, DshStateDot, DshTag } from '../../ui/primitives.tsx'
 import css from '../Catalog.module.css'
@@ -440,6 +441,11 @@ export const DshMatrixImpl = defineComponent<{
       }),
     [props.rows, props.columns, props.values, unit, props.showTotals],
   )
+  const scrollRef = useRef<HTMLDivElement | null>(null)
+  const scrollEdges = useHorizontalScrollEdges(
+    scrollRef,
+    `${model.colLabels.length}:${model.rowLabels.length}:${model.rowSummaries ? 1 : 0}`,
+  )
 
   if (model.rowLabels.length === 0 || model.colLabels.length === 0) return null
 
@@ -470,7 +476,12 @@ export const DshMatrixImpl = defineComponent<{
         </div>
       ) : null}
 
-      <div className={css.comparisonScroll}>
+      <div
+        ref={scrollRef}
+        className={css.comparisonScroll}
+        data-scroll-left={scrollEdges.canScrollLeft ? 'true' : undefined}
+        data-scroll-right={scrollEdges.canScrollRight ? 'true' : undefined}
+      >
         <table className={css.matrixTable}>
           <thead>
             <tr>

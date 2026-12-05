@@ -361,25 +361,27 @@ export const DshTabsImpl = defineComponent<{
 })
 
 function isButtonTriggerRef(trigger: ChildRef, context: unknown): boolean {
-  const triggerId =
-    typeof trigger === 'string'
-      ? trigger
-      : typeof trigger === 'object' && trigger !== null && 'id' in trigger
-        ? trigger.id
-        : undefined
-  if (!triggerId) return false
-  const componentsModel = (
-    context as
-      | {
-          dataContext?: {
-            surface?: {
-              componentsModel?: { get(id: string): { type?: string } | undefined }
-            }
+  const ctx = context as
+    | {
+        componentModel?: { properties?: Record<string, unknown> }
+        dataContext?: {
+          surface?: {
+            componentsModel?: { get(id: string): { type?: string } | undefined }
           }
         }
-      | undefined
-  )?.dataContext?.surface?.componentsModel
-  return componentsModel?.get(triggerId)?.type === 'Button'
+      }
+    | undefined
+  const rawTrigger = ctx?.componentModel?.properties?.trigger ?? trigger
+  const triggerId =
+    typeof rawTrigger === 'string'
+      ? rawTrigger
+      : typeof rawTrigger === 'object' && rawTrigger !== null && 'id' in rawTrigger
+        ? String((rawTrigger as { id: unknown }).id)
+        : typeof rawTrigger === 'object' && rawTrigger !== null && 'componentId' in rawTrigger
+          ? String((rawTrigger as { componentId: unknown }).componentId)
+          : undefined
+  if (!triggerId) return false
+  return ctx?.dataContext?.surface?.componentsModel?.get(triggerId)?.type === 'Button'
 }
 
 export function DshModalView({
@@ -419,6 +421,7 @@ export function DshModalView({
     <div
       style={weightStyle(props.weight)}
       data-a2ui-modal-root=""
+      data-button-trigger={hasNativeButtonTrigger ? 'true' : undefined}
       data-readonly={readOnly ? 'true' : undefined}
     >
       <div

@@ -1,5 +1,6 @@
 import { isDangerousObjectKey, safeStringifyJson } from '../../shared/constants.ts'
 import { tryParseLocalDate } from '../../shared/temporal.ts'
+import { normalizeSparklinePoints } from './stat-file-helpers.ts'
 import { makeUniqueIdFactory } from './v3-helpers.ts'
 
 export function getOwnProp(obj: Record<string, unknown>, key: string): unknown {
@@ -1431,4 +1432,58 @@ export function formatChartDataToCsv(
 
   const cols: ProTableColumnDescriptor[] = keys.map((k) => ({ key: k, label: k }))
   return formatTableToCsv(cols, rows)
+}
+
+export function normalizeTableRows(rows: unknown): Record<string, unknown>[] {
+  if (!Array.isArray(rows)) return []
+  return rows.filter(
+    (r): r is Record<string, unknown> => typeof r === 'object' && r !== null && !Array.isArray(r),
+  )
+}
+
+export function estimateTableVisualUnits(text: string): number {
+  let units = 0
+  for (const ch of text) {
+    units += (ch.codePointAt(0) ?? 0) > 0xff ? 1 : 0.55
+  }
+  return units
+}
+
+export function formatTableExpandDetail(value: unknown): string {
+  if (value === null || value === undefined) return ''
+  if (typeof value === 'string') return value
+  if (typeof value === 'object') return safeStringifyJson(value, 2)
+  return String(value)
+}
+
+export function parseNumericScalarForBar(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null
+  if (typeof value === 'string') {
+    const norm = value.trim().replace(/\u2212/g, '-')
+    if (norm === '' || norm === '-' || norm === '—' || norm === '±0')
+      return norm === '±0' ? 0 : null
+    const cleaned = norm
+      .replace(/^±/, '')
+      .replace(/[¥$€£,\s%]/g, '')
+      .replace(/(?:ms|us|ns|s|kb|mb|gb|tb|pts|bp|bps)$/i, '')
+      .trim()
+    if (cleaned === '' || cleaned === '-' || cleaned === '+') return null
+    const num = Number(cleaned)
+    return Number.isFinite(num) ? num : null
+  }
+  return null
+}
+
+export function parseSparklineCellPoints(value: unknown): readonly number[] {
+  if (Array.isArray(value)) return normalizeSparklinePoints(value)
+  if (typeof value === 'string' && value.includes(',')) {
+    const parts = value
+      .split(',')
+      .map((s) => s.trim())
+      .filter((s) => s !== '')
+      .map(Number)
+      .filter(Number.isFinite)
+    return normalizeSparklinePoints(parts)
+  }
+  return []
 }

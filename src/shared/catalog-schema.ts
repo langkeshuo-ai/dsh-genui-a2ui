@@ -639,7 +639,7 @@ export const SelectApi = {
   schema: spec(
     z
       .object({
-        checks: z.array(CheckRuleSchema.describe('REF:#/$defs/CheckRule')).optional(),
+        '@checks': z.array(CheckRuleSchema.describe('REF:#/$defs/CheckRule')).optional(),
         label: DynamicStringSchema.describe(
           'REF:#/$defs/DynamicString|Optional field label displayed above the dropdown.',
         ).optional(),
@@ -672,7 +672,7 @@ export const SegmentedApi = {
   schema: spec(
     z
       .object({
-        checks: z.array(CheckRuleSchema.describe('REF:#/$defs/CheckRule')).optional(),
+        '@checks': z.array(CheckRuleSchema.describe('REF:#/$defs/CheckRule')).optional(),
         label: DynamicStringSchema.describe(
           'REF:#/$defs/DynamicString|Optional label displayed above the segmented control.',
         ).optional(),
@@ -697,7 +697,7 @@ export const SwitchApi = {
   schema: spec(
     z
       .object({
-        checks: z.array(CheckRuleSchema.describe('REF:#/$defs/CheckRule')).optional(),
+        '@checks': z.array(CheckRuleSchema.describe('REF:#/$defs/CheckRule')).optional(),
         label: DynamicStringSchema.describe(
           'REF:#/$defs/DynamicString|Primary toggle switch label.',
         ),
@@ -1294,7 +1294,7 @@ export const NumberInputApi = {
   schema: spec(
     z
       .object({
-        checks: z.array(CheckRuleSchema.describe('REF:#/$defs/CheckRule')).optional(),
+        '@checks': z.array(CheckRuleSchema.describe('REF:#/$defs/CheckRule')).optional(),
         label: DynamicStringSchema.describe(
           'REF:#/$defs/DynamicString|Optional field label displayed above the numeric stepper.',
         ).optional(),
@@ -1330,7 +1330,7 @@ export const MultiSelectApi = {
   schema: spec(
     z
       .object({
-        checks: z.array(CheckRuleSchema.describe('REF:#/$defs/CheckRule')).optional(),
+        '@checks': z.array(CheckRuleSchema.describe('REF:#/$defs/CheckRule')).optional(),
         label: DynamicStringSchema.describe(
           'REF:#/$defs/DynamicString|Optional field label above the multi-select box.',
         ).optional(),
@@ -1376,7 +1376,7 @@ export const DateRangeApi = {
   schema: spec(
     z
       .object({
-        checks: z.array(CheckRuleSchema.describe('REF:#/$defs/CheckRule')).optional(),
+        '@checks': z.array(CheckRuleSchema.describe('REF:#/$defs/CheckRule')).optional(),
         label: DynamicStringSchema.describe(
           'REF:#/$defs/DynamicString|Optional field label above the range picker.',
         ).optional(),
@@ -1413,7 +1413,7 @@ export const TreeSelectApi = {
   schema: spec(
     z
       .object({
-        checks: z.array(CheckRuleSchema.describe('REF:#/$defs/CheckRule')).optional(),
+        '@checks': z.array(CheckRuleSchema.describe('REF:#/$defs/CheckRule')).optional(),
         label: DynamicStringSchema.describe(
           'REF:#/$defs/DynamicString|Optional field label above the tree selector.',
         ).optional(),
@@ -1446,7 +1446,7 @@ export const CheckCardApi = {
   schema: spec(
     z
       .object({
-        checks: z.array(CheckRuleSchema.describe('REF:#/$defs/CheckRule')).optional(),
+        '@checks': z.array(CheckRuleSchema.describe('REF:#/$defs/CheckRule')).optional(),
         label: DynamicStringSchema.describe(
           'REF:#/$defs/DynamicString|Optional group headline above the cards.',
         ).optional(),
@@ -1558,7 +1558,7 @@ export const RangeSliderApi = {
   schema: spec(
     z
       .object({
-        checks: z.array(CheckRuleSchema.describe('REF:#/$defs/CheckRule')).optional(),
+        '@checks': z.array(CheckRuleSchema.describe('REF:#/$defs/CheckRule')).optional(),
         label: DynamicStringSchema.describe('REF:#/$defs/DynamicString|Label.').optional(),
         min: z.number().describe('Min bound.'),
         max: z.number().describe('Max bound.'),
@@ -1580,7 +1580,7 @@ export const ChecklistApi = {
   schema: spec(
     z
       .object({
-        checks: z.array(CheckRuleSchema.describe('REF:#/$defs/CheckRule')).optional(),
+        '@checks': z.array(CheckRuleSchema.describe('REF:#/$defs/CheckRule')).optional(),
         items: DynamicValueSchema.describe(
           'REF:#/$defs/DynamicValue|Items `[{ id, label, description?, required?, tag?, tone?, checked? }]` or strings.',
         ),
@@ -1636,7 +1636,7 @@ export const KvEditorApi = {
   schema: spec(
     z
       .object({
-        checks: z.array(CheckRuleSchema.describe('REF:#/$defs/CheckRule')).optional(),
+        '@checks': z.array(CheckRuleSchema.describe('REF:#/$defs/CheckRule')).optional(),
         items: DynamicValueSchema.describe(
           'REF:#/$defs/DynamicValue|Bound $/path `[{ key, value }]` array or object.',
         ),
@@ -1668,7 +1668,7 @@ export const RatingApi = {
   schema: spec(
     z
       .object({
-        checks: z.array(CheckRuleSchema.describe('REF:#/$defs/CheckRule')).optional(),
+        '@checks': z.array(CheckRuleSchema.describe('REF:#/$defs/CheckRule')).optional(),
         label: DynamicStringSchema.describe('REF:#/$defs/DynamicString|Label.').optional(),
         value: DynamicNumberSchema.describe('REF:#/$defs/DynamicNumber|Bound score $/path.'),
         max: z.number().int().min(3).max(10).default(5).describe('Max score (3..10).').optional(),

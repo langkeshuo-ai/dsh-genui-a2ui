@@ -181,7 +181,7 @@
     .annotationCard,
     .containerHost,
     .imageWrap:not([data-avatar="true"]),
-    [data-a2ui-modal-root],
+    [data-a2ui-modal-root]:not([data-button-trigger="true"]),
     [data-a2ui-segmented],
     [data-a2ui-slider],
     [data-a2ui-progress]
@@ -230,7 +230,7 @@
     .annotationCard,
     .containerHost,
     .imageWrap:not([data-avatar="true"]),
-    [data-a2ui-modal-root],
+    [data-a2ui-modal-root]:not([data-button-trigger="true"]),
     [data-a2ui-segmented],
     [data-a2ui-slider],
     [data-a2ui-progress]
@@ -250,12 +250,21 @@
   max-width: 100%;
 }
 
+:is(.row, .listHorizontal) > [data-a2ui-modal-root][data-button-trigger="true"],
+:is(.row, .listHorizontal) > * > [data-a2ui-modal-root][data-button-trigger="true"] {
+  flex: 0 0 auto;
+  width: auto;
+  max-width: 100%;
+}
+
 .row[data-align="stretch"] > .badgeWrap,
 .row[data-align="stretch"] > * > .badgeWrap,
 .row[data-align="stretch"] > .icon,
 .row[data-align="stretch"] > * > .icon,
 .row[data-align="stretch"] > [data-a2ui-button],
 .row[data-align="stretch"] > * > [data-a2ui-button],
+.row[data-align="stretch"] > [data-a2ui-modal-root][data-button-trigger="true"],
+.row[data-align="stretch"] > * > [data-a2ui-modal-root][data-button-trigger="true"],
 .row[data-align="stretch"] > button:not(.imageWrap),
 .row[data-align="stretch"] > * > button:not(.imageWrap) {
   align-self: center;

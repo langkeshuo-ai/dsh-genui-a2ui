@@ -6,7 +6,7 @@ import {
   LogViewerApi,
   TimelineApi,
 } from '../../../shared/catalog-schema.ts'
-import { useTransientFlag } from '../../dom-hooks.ts'
+import { useHorizontalScrollEdges, useTransientFlag } from '../../dom-hooks.ts'
 import { parseFileTarget } from '../../file-opener.tsx'
 import { useRuntimeMessages } from '../../i18n.ts'
 import {
@@ -21,6 +21,7 @@ import {
 import css from '../Catalog.module.css'
 import { FileOpenChip } from '../FileOpenChip.tsx'
 import {
+  isRedundantRecommendedBadge,
   type KanbanPriority,
   type LogLevel,
   normalizeComparisonData,
@@ -90,6 +91,8 @@ export const DshComparisonImpl = defineComponent<{
   )
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const selectSeqRef = useRef(0)
+  const scrollRef = useRef<HTMLDivElement | null>(null)
+  const scrollEdges = useHorizontalScrollEdges(scrollRef, `${options.length}:${rows.length}`)
   const activeSelectedKey =
     selectedKey !== null && options.some((o) => o.key === selectedKey) ? selectedKey : null
   const canAct = !readOnly && Boolean(runAction)
@@ -130,34 +133,44 @@ export const DshComparisonImpl = defineComponent<{
           <span className={css.comparisonTitle}>{title}</span>
         </div>
       ) : null}
-      <div className={css.comparisonScroll}>
+      <div
+        ref={scrollRef}
+        className={css.comparisonScroll}
+        data-scroll-left={scrollEdges.canScrollLeft ? 'true' : undefined}
+        data-scroll-right={scrollEdges.canScrollRight ? 'true' : undefined}
+      >
         <table className={css.comparisonTable}>
           <thead>
             <tr>
               <th className={css.comparisonCornerTh}>{msg.comparisonDimension}</th>
-              {options.map((opt) => (
-                <th
-                  key={opt.key}
-                  className={css.comparisonOptionTh}
-                  data-recommended={opt.recommended ? 'true' : 'false'}
-                >
-                  <div className={css.comparisonOptionHead}>
-                    <div className={css.comparisonOptionTitleRow}>
-                      <span className={css.comparisonOptionTitle}>{opt.title}</span>
-                      {opt.recommended ? (
-                        <DshTag tone="info">{msg.comparisonRecommended}</DshTag>
+              {options.map((opt) => {
+                const showBadge = Boolean(
+                  opt.badge && !(opt.recommended && isRedundantRecommendedBadge(opt.badge)),
+                )
+                return (
+                  <th
+                    key={opt.key}
+                    className={css.comparisonOptionTh}
+                    data-recommended={opt.recommended ? 'true' : 'false'}
+                  >
+                    <div className={css.comparisonOptionHead}>
+                      <div className={css.comparisonOptionTitleRow}>
+                        <span className={css.comparisonOptionTitle}>{opt.title}</span>
+                        {opt.recommended ? (
+                          <DshTag tone="info">{msg.comparisonRecommended}</DshTag>
+                        ) : null}
+                        {showBadge ? <DshTag tone="neutral">{opt.badge}</DshTag> : null}
+                      </div>
+                      {opt.subtitle ? (
+                        <span className={css.comparisonOptionSubtitle}>{opt.subtitle}</span>
                       ) : null}
-                      {opt.badge ? <DshTag tone="neutral">{opt.badge}</DshTag> : null}
+                      {opt.summary ? (
+                        <span className={css.comparisonOptionSummary}>{opt.summary}</span>
+                      ) : null}
                     </div>
-                    {opt.subtitle ? (
-                      <span className={css.comparisonOptionSubtitle}>{opt.subtitle}</span>
-                    ) : null}
-                    {opt.summary ? (
-                      <span className={css.comparisonOptionSummary}>{opt.summary}</span>
-                    ) : null}
-                  </div>
-                </th>
-              ))}
+                  </th>
+                )
+              })}
             </tr>
           </thead>
           <tbody>

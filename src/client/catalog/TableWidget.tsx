@@ -14,26 +14,39 @@ import {
   tableFeatures,
   useTable,
 } from '@tanstack/react-table'
-import { type CSSProperties, Fragment, memo, useDeferredValue, useMemo, useState } from 'react'
+import {
+  type CSSProperties,
+  Fragment,
+  memo,
+  useDeferredValue,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { safeStringifyJson } from '../../shared/constants.ts'
 import type { RuntimeUiMessages } from '../../shared/i18n.ts'
-import { useTransientFlag } from '../dom-hooks.ts'
+import { useHorizontalScrollEdges, useTransientFlag } from '../dom-hooks.ts'
 import { useRuntimeMessages } from '../i18n.ts'
 import { DshButton, DshInput, DshSearchIcon, DshTag, type TagTone } from '../ui/primitives.tsx'
 import css from './Catalog.module.css'
-import { buildSparklineGeometry, normalizeSparklinePoints } from './stat-file-helpers.ts'
+import { buildSparklineGeometry } from './stat-file-helpers.ts'
 import {
   compareFormattedNumericCells,
   compareTableAlphanumericCells,
   computeNextCrossFilterValue,
   computeTableNumericSummary,
   detectNumericColumnKeys,
+  estimateTableVisualUnits,
   filterTableRowsByField,
+  formatTableExpandDetail,
   formatTableToCsv,
   formatTableToMarkdown,
   getOwnProp,
   isEmptyTableCell,
   normalizeCrossFilterTokens,
+  normalizeTableRows,
+  parseNumericScalarForBar,
+  parseSparklineCellPoints,
   resolveTableBadgeTone,
 } from './v4-helpers.ts'
 import { copyTextToClipboard, weightStyle } from './widget-helpers.tsx'
@@ -106,65 +119,11 @@ export interface TableWidgetProps {
   readonly weight?: number | undefined
 }
 
-function normalizeRows(rows: unknown): RowRecord[] {
-  if (!Array.isArray(rows)) return []
-  return rows.filter(
-    (r): r is RowRecord => typeof r === 'object' && r !== null && !Array.isArray(r),
-  )
-}
-
-function estimateVisualUnits(text: string): number {
-  let units = 0
-  for (const ch of text) {
-    units += (ch.codePointAt(0) ?? 0) > 0xff ? 1 : 0.55
-  }
-  return units
-}
-
 function formatCellValue(value: unknown, msg: RuntimeUiMessages): string {
   if (value === null || value === undefined) return '—'
   if (typeof value === 'boolean') return value ? msg.boolYes : msg.boolNo
   if (typeof value === 'object') return safeStringifyJson(value, 0)
   return String(value)
-}
-
-function formatExpandDetail(value: unknown): string {
-  if (value === null || value === undefined) return ''
-  if (typeof value === 'string') return value
-  if (typeof value === 'object') return safeStringifyJson(value, 2)
-  return String(value)
-}
-
-function parseNumericScalarForBar(value: unknown): number | null {
-  if (typeof value === 'number') return Number.isFinite(value) ? value : null
-  if (typeof value === 'string') {
-    const norm = value.trim().replace(/\u2212/g, '-')
-    if (norm === '' || norm === '-' || norm === '—' || norm === '±0')
-      return norm === '±0' ? 0 : null
-    const cleaned = norm
-      .replace(/^±/, '')
-      .replace(/[¥$€£,\s%]/g, '')
-      .replace(/(?:ms|us|ns|s|kb|mb|gb|tb|pts|bp|bps)$/i, '')
-      .trim()
-    if (cleaned === '' || cleaned === '-' || cleaned === '+') return null
-    const num = Number(cleaned)
-    return Number.isFinite(num) ? num : null
-  }
-  return null
-}
-
-function parseSparklineCellPoints(value: unknown): readonly number[] {
-  if (Array.isArray(value)) return normalizeSparklinePoints(value)
-  if (typeof value === 'string' && value.includes(',')) {
-    const parts = value
-      .split(',')
-      .map((s) => s.trim())
-      .filter((s) => s !== '')
-      .map(Number)
-      .filter(Number.isFinite)
-    return normalizeSparklinePoints(parts)
-  }
-  return []
 }
 
 function renderFormattedTableCell(
@@ -320,7 +279,7 @@ export const TableWidget = memo(function TableWidget({
   weight,
 }: TableWidgetProps) {
   const msg = useRuntimeMessages()
-  const normalizedData = useMemo(() => normalizeRows(rawRows), [rawRows])
+  const normalizedData = useMemo(() => normalizeTableRows(rawRows), [rawRows])
   const activeCrossFilterTokens = useMemo(
     () => normalizeCrossFilterTokens(filterValue),
     [filterValue],
@@ -464,7 +423,7 @@ export const TableWidget = memo(function TableWidget({
             !col.format &&
             normalizedData.slice(0, 40).some((r) => {
               const formatted = formatCellValue(getOwnProp(r, col.key), msg)
-              return formatted.includes('\n') || estimateVisualUnits(formatted) > 14
+              return formatted.includes('\n') || estimateTableVisualUnits(formatted) > 14
             })
           const align = col.align ?? (isNumeric ? 'right' : 'left')
           const colMax = barMaxByCol.get(col.key) ?? 100
@@ -612,6 +571,11 @@ export const TableWidget = memo(function TableWidget({
 
   const showProControls = exportable || selectable
   const showToolbar = Boolean(title || searchable || showProControls || activeCrossFilterDisplay)
+  const tableScrollRef = useRef<HTMLDivElement | null>(null)
+  const scrollEdges = useHorizontalScrollEdges(
+    tableScrollRef,
+    `${columns.length}:${pageRows.length}:${compact ? 1 : 0}:${stickyFirstColumn ? 1 : 0}`,
+  )
   const colSpanTotal = Math.max(
     1,
     columns.length + (selectable ? 1 : 0) + (hasExpandColumn ? 1 : 0),
@@ -710,7 +674,12 @@ export const TableWidget = memo(function TableWidget({
         </div>
       ) : null}
 
-      <div className={css.tableScroll}>
+      <div
+        ref={tableScrollRef}
+        className={css.tableScroll}
+        data-scroll-left={!stickyFirstColumn && scrollEdges.canScrollLeft ? 'true' : undefined}
+        data-scroll-right={scrollEdges.canScrollRight ? 'true' : undefined}
+      >
         <table className={compact ? `${css.table} ${css.tableCompact}` : css.table}>
           <thead>
             {table.getHeaderGroups().map((hg) => (
@@ -798,7 +767,7 @@ export const TableWidget = memo(function TableWidget({
                 const rowChecked = selectable && selectedIndices.has(row.index)
                 const detailText =
                   hasExpandColumn && expandKey
-                    ? formatExpandDetail(getOwnProp(row.original, expandKey))
+                    ? formatTableExpandDetail(getOwnProp(row.original, expandKey))
                     : ''
                 const isExpanded = detailText !== '' && expandedIndices.has(row.index)
                 const triggerRow = () => {

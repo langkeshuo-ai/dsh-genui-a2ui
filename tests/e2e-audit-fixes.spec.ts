@@ -348,7 +348,7 @@ describe('E2E audit fixes (Items 2–5): Callout/CheckBox layout, Modal & readOn
     const compiled = sessions.compile('sess-validated-form', GOLDEN_VALIDATED_FORM_EXAMPLE)
     expect(compiled.length).toBeGreaterThan(0)
     const wireJson = JSON.stringify(compiled)
-    expect(wireJson).toContain('"checks"')
+    expect(wireJson).toContain('"@checks"')
     expect(wireJson).toContain('请输入服务标识')
     expect(wireJson).toContain('自助审批范围为 200–3000 QPS')
   })

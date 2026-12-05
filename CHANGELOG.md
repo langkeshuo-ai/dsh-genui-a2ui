@@ -2,6 +2,24 @@
 
 All notable changes to `dsh-genui-a2ui` are documented in this file.
 
+## [0.5.17] - 2026-12-04
+
+### Fixed
+- **`Modal` Button-Trigger Row Width, `Segmented` Single-Row Layout, Semantic Badge Dedup & Horizontal Scroll Edge Hints (`src/client/catalog/`, `#20`)**:
+  - Fixed `isButtonTriggerRef()` in `src/client/catalog/LayoutWidgets.tsx` to resolve raw trigger component IDs from `context.componentModel.properties.trigger` (instead of `@a2ui/react` view tokens), marked button-triggered modals with `data-button-trigger="true"`, and excluded them from `flex: 1 1 min(100%, 220px)` in `tokens-and-layout.module.css` so `Modal(Button(...))` shrinks cleanly beside `EntityHeader` instead of splitting the row 50/50.
+  - Extracted pure `computeSegmentedLayout()` in `src/client/catalog/v3-helpers.ts` and wired `useHorizontalScrollEdges` onto `.segmentedHostWrap` so 3-to-6 short/medium options stay on a single crisp horizontal row (eliminating orphan 2nd-row wraps) while 4+ long multi-word options and 7+ option lists continue wrapping cleanly into compact grids.
+  - Added pure semantic deduplication helpers `isRedundantChecklistRequiredTag()` (`v6-helpers.ts`) and `isRedundantRecommendedBadge()` (`v3-helpers.ts`) across `Checklist`, `Comparison`, and `CheckCard`, suppressing duplicate `"必须"/"必选"/"Required"` and `"推荐"/"Recommended"` tags next to built-in `"必选"` / `"★ 推荐"` badges while preserving distinct domain tags.
+  - Wired `useHorizontalScrollEdges` + `scrollbar-width: thin` + 28px alpha fade masks (`data-scroll-left` / `data-scroll-right`) onto `ProTable`, `Comparison`, and `Matrix` scroll containers (guarding `stickyFirstColumn` so pinned left columns never fade), and extracted 5 pure table-parsing helpers into `src/client/catalog/v4-helpers.ts` to keep `TableWidget.tsx` under the 1,000-line module cap.
+- **Isolated `DSH_HOME` State File Resolution (`src/index.ts`)**:
+  - Updated `resolveDefaultStateFile()` to prefer `process.env.DSH_HOME` before falling back to `~/.dsh`, keeping isolated dev/QA profiles from inheriting global `~/.dsh/dsh-genui-a2ui-state.json` toggle state.
+
+### Changed
+- **Lightweight `SurfaceView` Outer-Header Dedup, Comprehension-Gain Prompt Routing & Refreshed README Screenshots (`src/client/runtime/SurfaceView.tsx`, `src/index.ts`, `tests/ux-polish-v0517.dom.spec.tsx`, `assets/screenshots/`)**:
+  - Added pure `surfaceHasLeadingTitle()` in `src/client/runtime/SurfaceView.tsx` to omit the redundant outer `<header>` bar on single live surfaces that already start with an `EntityHeader`, heading `Text` (`h1`–`h5` / `#` heading), or eyebrow + heading (while preserving `<section aria-label>`, `streaming`, `readOnly`, `headerRight`, multi-surface headers, and title-less cards).
+  - Refined `A2UI_SYSTEM_GUIDANCE` in `src/index.ts` around comprehension-gain routing, anti-duplication (no decorative card wrappers on brief prose answers; avoid repeating identical chart series in expanded raw tables), and narrow-column layout discipline.
+  - Refreshed the 6 Dark/Light README screenshot pairs (`12` PNGs) that previously displayed redundant outer header bars, and added deterministic DOM + unit regression tests in `tests/ux-polish-v0517.dom.spec.tsx`.
+  - Verified full automated, formal & live release gate: **52 suites / 324 tests**, **39/39** architectural invariants, **0** comments, **4/4** strict TLA+ formal specs (**49,757** distinct states), **6/6** bundle budgets (`lib/client.js = 83.22 kB / 23.29 kB gzip`), `eval:check` (`31/31`, `64/64` components, `100%` routing), `check:host-api`, live `qa:visual` (**50/50** Dark & Light), live `qa:e2e` (**26/26**), and real-machine `DeepSeek-V4.1-Flash` before/after replay & prompt-routing checks.
+
 ## [0.5.16] - 2026-12-03
 
 ### Fixed

@@ -18,7 +18,7 @@ const NODE_BUILTINS = new Set([...builtinModules, ...builtinModules.map((m) => `
 
 const INLINE_SAFE = /^@deepseek-ai\/dsh-(host-apiproxy|session|llm|tools|brand)(\/|$)/
 
-const HEAVY_VIZ_ONLY = /^(echarts|zrender|mermaid|dagre-d3-es|cytoscape|katex)(\/|$)/
+const HEAVY_VIZ_ONLY = /^(echarts|zrender|mermaid|dagre-d3-es|cytoscape|katex|elkjs)(\/|$)/
 
 const STREAMING_COMPILER_ONLY = /^(@a2ui\/agent|antlr4ng)(\/|$)/
 
@@ -27,7 +27,7 @@ const ARIA_FORBIDDEN = /^react-aria-components(\/|$)/
 const RUNTIME_CHUNK_ONLY = /^(@a2ui\/(web_core|react|agent)|antlr4ng|@tanstack\/react-table)(\/|$)/
 
 const MERMAID_FORBIDDEN_DIAGRAM_RE =
-  /(?:^|\/)(?:abnfDiagram|architectureDiagram|blockDiagram|c4Diagram|cynefinDiagram|diagram|ebnfDiagram|infoDiagram|ishikawaDiagram|kanban-definition|pegDiagram|railroadDiagram|requirementDiagram|sankeyDiagram|swimlanes|swimlanesDiagram|vennDiagram|wardleyDiagram)(?:-[A-Za-z0-9]+)?\.mjs$/
+  /(?:^|\/)(?:abnfDiagram|architectureDiagram|blockDiagram|c4Diagram|cynefinDiagram|diagram|ebnfDiagram|elk|grid|infoDiagram|ishikawaDiagram|kanban-definition|pegDiagram|railroadDiagram|render|requirementDiagram|sankeyDiagram|swimlanes|swimlanesDiagram|usecaseDiagram|vennDiagram|wardleyDiagram)(?:-[A-Za-z0-9]+)?\.mjs$/
 
 const MAX_MAIN_CLIENT_BYTES = 100 * 1024
 
@@ -70,12 +70,6 @@ function assertChunkBudget(relFile: string, code: string): void {
     )
   }
 }
-
-const localRequire = createRequire(import.meta.url)
-const uuidPkgDir = dirname(localRequire.resolve('uuid/package.json'))
-const UUID_BROWSER_ENTRY = existsSync(resolve(uuidPkgDir, 'dist/esm-browser/index.js'))
-  ? resolve(uuidPkgDir, 'dist/esm-browser/index.js')
-  : resolve(uuidPkgDir, 'dist/index.js')
 
 export const CLIENT_EXTERNALS: readonly string[] = [...PLATFORM_MODULES]
 
@@ -231,7 +225,6 @@ function sharedBrowserPlugins(id: string, options: BrowserPluginOptions) {
     {
       name: 'dsh-client-node-stub',
       resolveId(source: string, importer?: string) {
-        if (source === 'uuid') return UUID_BROWSER_ENTRY
         if (NODE_BUILTINS.has(source)) return NODE_STUB_ID
         if (importer?.endsWith('chunk-loader.ts') && source.startsWith('./chunks/')) {
           return NODE_STUB_ID

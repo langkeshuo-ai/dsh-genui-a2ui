@@ -3,8 +3,8 @@
   "gzipLevel": 9,
   "chunks": {
     "lib/index.js": {
-      "maxRawBytes": 820000,
-      "maxGzipBytes": 230000
+      "maxRawBytes": 890000,
+      "maxGzipBytes": 245000
     },
     "lib/client.js": {
       "maxRawBytes": 85000,
@@ -15,8 +15,8 @@
       "maxGzipBytes": 292000
     },
     "lib/client.streaming.js": {
-      "maxRawBytes": 720000,
-      "maxGzipBytes": 190000
+      "maxRawBytes": 760000,
+      "maxGzipBytes": 200000
     },
     "lib/client.echarts.js": {
       "maxRawBytes": 950000,

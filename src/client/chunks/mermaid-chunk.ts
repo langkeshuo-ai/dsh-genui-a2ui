@@ -143,9 +143,14 @@ function configureMermaidForHost(dark: boolean, target?: HTMLElement | null): vo
     suppressErrorRendering: true,
     dompurifyConfig: MERMAID_DOMPURIFY_CONFIG,
     theme: 'base',
+    look: 'classic',
+    layout: 'dagre',
+    htmlLabels: true,
     flowchart: {
-      htmlLabels: true,
       curve: 'basis',
+    },
+    mindmap: {
+      layout: 'cose-bilkent',
     },
     gantt: {
       axisFormat: '%m-%d',

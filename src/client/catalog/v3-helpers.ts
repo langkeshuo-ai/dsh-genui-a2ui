@@ -1395,3 +1395,52 @@ export function buildServiceGraphLayout(
     downstreamByNode: downstreamMap,
   }
 }
+
+const BADGE_DECORATION_EDGE_RE = /^[★☆✦✧✓✔•·*\s]+|[★☆✦✧✓✔•·*\s]+$/g
+
+const REDUNDANT_RECOMMENDED_BADGES = new Set<string>([
+  '推荐',
+  '首选',
+  '首选推荐',
+  '默认推荐',
+  '强烈推荐',
+  '最佳推荐',
+  'recommended',
+  'recommend',
+  'top pick',
+  'best pick',
+])
+
+export function isRedundantRecommendedBadge(badge: string | undefined): boolean {
+  if (!badge) return false
+  const cleaned = badge.trim().toLowerCase().replace(BADGE_DECORATION_EDGE_RE, '')
+  return cleaned !== '' && REDUNDANT_RECOMMENDED_BADGES.has(cleaned)
+}
+
+export interface SegmentedLayoutMetrics {
+  readonly totalEstW: number
+  readonly maxOptEstW: number
+  readonly segMinW: number
+  readonly useWrapGrid: boolean
+}
+
+export function computeSegmentedLayout(labels: readonly string[]): SegmentedLayoutMetrics {
+  let total = 14
+  let maxOpt = 0
+  for (const label of labels) {
+    let w = 34
+    for (const ch of label) {
+      w += (ch.codePointAt(0) ?? 0) > 0xff ? 13.6 : 8
+    }
+    if (w > maxOpt) maxOpt = w
+    total += w
+  }
+  const totalEstW = Math.ceil(total)
+  const maxOptEstW = Math.ceil(maxOpt)
+  const segMinW = Math.max(160, Math.min(260, totalEstW))
+  const useWrapGrid =
+    labels.length >= 7 ||
+    (labels.length >= 4 && (totalEstW > 500 || maxOptEstW > 105)) ||
+    totalEstW > 540
+  return { totalEstW, maxOptEstW, segMinW, useWrapGrid }
+}

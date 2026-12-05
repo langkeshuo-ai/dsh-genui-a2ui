@@ -48,7 +48,11 @@ function resolveDefaultStateFile(explicit: string | null | undefined): string | 
   if (typeof explicit === 'string' && explicit.trim() !== '') return explicit
   if (process.env.VITEST) return null
   try {
-    const dshDir = join(homedir(), '.dsh')
+    const envHome =
+      typeof process.env.DSH_HOME === 'string' && process.env.DSH_HOME.trim() !== ''
+        ? process.env.DSH_HOME.trim()
+        : ''
+    const dshDir = envHome || join(homedir(), '.dsh')
     return existsSync(dshDir) ? join(dshDir, 'dsh-genui-a2ui-state.json') : null
   } catch {
     return null
@@ -209,10 +213,11 @@ export const FAST_PATH_EXAMPLE = [
 export const A2UI_SYSTEM_GUIDANCE = [
   '# Structured Visual Presentation (`a2ui_render` & `a2ui_ask`)',
   '',
-  'Decide whether to render UI by the **information topology of your answer**, NOT by whether the user typed UI words:',
-  '- **Proactively call `a2ui_render`** (even on short queries) for: (1) >=3 parallel metrics, KPI grids, SLO rings/strips, or entity summaries; (2) trends, distributions, combos, hierarchies, flows, shares (`Chart`, 26 kinds), or 0ms Chart ↔ Table cross-filtering (`Chart(..., selected=$/sel)` + `Table(..., filterField, filterValue=$/sel)` + conditional `sum`/`avg`/`count`); (3) trade-offs, matrices, boards, citations, trees, or >=4-row tables; (4) service topologies, diffs, logs, timelines, schedules, terminals, API contracts, checklists, or risk gates; (5) interactive calculators/simulators with 0ms reactive math. Use `placement="dock"` for persistent cross-turn trackers (`update=true`), or `a2ui_ask` to pause for user input.',
+  'Decide whether to render UI by **comprehension gain** and the **information topology of your answer**, NOT by whether the user typed UI words:',
+  '- **Call `a2ui_render` when visual structure or 0ms interaction helps the user understand faster than prose**: (1) parallel metrics/KPIs, SLO rings/strips, or entity summaries that need side-by-side scanning; (2) trends, distributions, combos, hierarchies, flows, shares (`Chart`, 26 kinds), or 0ms Chart ↔ Table cross-filtering (`Chart(..., selected=$/sel)` + `Table(..., filterField, filterValue=$/sel)` + conditional `sum`/`avg`/`count`); (3) multi-option trade-offs, matrices, boards, citations, trees, or filterable/sortable tables; (4) service topologies, diffs, logs, timelines, schedules, terminals, API contracts, checklists, or risk gates; (5) interactive calculators/simulators with 0ms reactive math. Use `placement="dock"` for persistent cross-turn trackers (`update=true`), or `a2ui_ask` to pause for user input.',
   '- **In-chat first**: Unless the user explicitly asks to save a standalone `.html` file on disk, render calculators, simulators, and cross-filtered dashboards directly in the chat answer via `a2ui_render` (default `placement="answer"`, NOT `placement="inline"`) instead of writing standalone HTML files.',
-  '- **Stay in Markdown** for single facts, pure conceptual explanations, prose/translation, or standalone code snippets (NEVER wrap a lone `Code(...)`).',
+  '- **Stay in Markdown** for single facts, short advice/summaries, pure conceptual explanations, prose/translation, or standalone code snippets (NEVER wrap a short prose answer or a lone `Code(...)` in a decorative card that adds no comprehension gain).',
+  '- **Density & layout discipline**: Avoid repeating the same series in both a full chart and an expanded raw table unless the table adds search, cross-filtering, or extra fields; keep `Callout`, `Code`, `LogViewer`, and >=5-column `Comparison`/`Matrix` full-width or grouped in `Tabs` (never squeezed into narrow side-by-side splits). Prefer `EntityHeader(..., actionLabel, action)` over pairing `EntityHeader` + `Button` in a `Row`.',
   '- **After `a2ui_render` succeeds**: reply with 1–3 concise takeaway sentences without restating card data. NEVER inspect `dsh-genui-a2ui`, `app.asar`, or `~/.dsh` for grammar; call the tool directly and Repair any compile rejection silently without mentioning errors or retries. State visibly when figures are illustrative; never fabricate live state.',
   '',
   '## Fast-Path A2UI Express Micro-Grammar (1-step `a2ui_render`)',

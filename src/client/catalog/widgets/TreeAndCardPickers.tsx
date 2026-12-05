@@ -21,6 +21,7 @@ import {
   DshTag,
 } from '../../ui/primitives.tsx'
 import css from '../Catalog.module.css'
+import { isRedundantRecommendedBadge } from '../v3-helpers.ts'
 import {
   collectBranchDepths,
   filterHierarchyTree,
@@ -400,6 +401,9 @@ export const DshCheckCardImpl = defineComponent<{
       >
         {options.map((opt) => {
           const checked = isFormBound && selectedSet.has(opt.value)
+          const showBadge = Boolean(
+            opt.badge && !(opt.recommended && isRedundantRecommendedBadge(opt.badge)),
+          )
           return (
             <button
               key={opt.value}
@@ -426,12 +430,12 @@ export const DshCheckCardImpl = defineComponent<{
                   </span>
                 )}
               </div>
-              {opt.recommended || opt.badge ? (
+              {opt.recommended || showBadge ? (
                 <div className={css.checkCardBadges}>
                   {opt.recommended ? (
                     <DshTag tone="info">{msg.comparisonRecommended}</DshTag>
                   ) : null}
-                  {opt.badge ? <span className={css.checkCardBadgeText}>{opt.badge}</span> : null}
+                  {showBadge ? <span className={css.checkCardBadgeText}>{opt.badge}</span> : null}
                 </div>
               ) : null}
               {opt.description ? <div className={css.checkCardDesc}>{opt.description}</div> : null}

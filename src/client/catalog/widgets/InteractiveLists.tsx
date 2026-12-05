@@ -14,6 +14,7 @@ import {
   clampRangeSliderBounds,
   computeChecklistSummary,
   isKvKeySensitive,
+  isRedundantChecklistRequiredTag,
   normalizeChecklistItems,
   normalizeKvEditorRows,
   normalizeSortableItems,
@@ -370,7 +371,9 @@ export const DshChecklistImpl = defineComponent<{
                         {msg.checklistRequiredTag}
                       </DshTag>
                     ) : null}
-                    {item.tag ? <DshTag tone={item.tone as TagTone}>{item.tag}</DshTag> : null}
+                    {item.tag && !(item.required && isRedundantChecklistRequiredTag(item.tag)) ? (
+                      <DshTag tone={item.tone as TagTone}>{item.tag}</DshTag>
+                    ) : null}
                   </div>
                 </li>
               )

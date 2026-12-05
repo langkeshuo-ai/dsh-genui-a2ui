@@ -177,10 +177,12 @@ function validateCheckConditionNode(
 
 function validateCheckRulesInComponents(components: readonly unknown[]): void {
   for (const item of components) {
-    if (!isPlainRecord(item) || !Array.isArray(item.checks)) continue
+    if (!isPlainRecord(item)) continue
+    const checks = item['@checks'] ?? item.checks
+    if (!Array.isArray(checks)) continue
     const compName = typeof item.component === 'string' ? item.component : 'Component'
     const compId = typeof item.id === 'string' ? item.id : compName
-    for (const rule of item.checks) {
+    for (const rule of checks) {
       if (!isPlainRecord(rule)) continue
       validateCheckConditionNode(rule.condition, compId, compName)
     }

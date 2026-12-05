@@ -167,6 +167,27 @@ export function computeChecklistSummary(
   return { total, done, requiredTotal, requiredMissing, pct }
 }
 
+const CHECKLIST_TAG_EDGE_RE = /^[★☆✦✧✓✔•·*!\s]+|[★☆✦✧✓✔•·*!\s]+$/g
+
+const REDUNDANT_CHECKLIST_REQUIRED_TAGS = new Set<string>([
+  '必选',
+  '必须',
+  '必填',
+  '必需',
+  '必做',
+  '必勾',
+  'required',
+  'mandatory',
+  'must',
+  'req',
+])
+
+export function isRedundantChecklistRequiredTag(tag: string | undefined): boolean {
+  if (!tag) return false
+  const cleaned = tag.trim().toLowerCase().replace(CHECKLIST_TAG_EDGE_RE, '')
+  return cleaned !== '' && REDUNDANT_CHECKLIST_REQUIRED_TAGS.has(cleaned)
+}
+
 export interface NormalizedSortableItem {
   readonly id: string
   readonly title: string

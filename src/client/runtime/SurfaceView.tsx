@@ -66,6 +66,70 @@ import { DshMarkdown, DshTextShimmer } from '../ui/primitives.tsx'
 const ACTION_COOLDOWN_MS = 450
 const EMPTY_SURFACES: readonly SurfaceModel<ReactCatalogComponent>[] = Object.freeze([])
 const EMPTY_STORE_SNAPSHOT = Object.freeze({ surfaces: EMPTY_SURFACES, generation: 0 })
+const LEADING_HEADING_VARIANTS = new Set<string>(['h1', 'h2', 'h3', 'h4', 'h5'])
+const LEADING_MD_HEADING_RE = /^#{1,6}\s+\S/
+
+function extractChildRefId(ref: unknown): string | undefined {
+  if (typeof ref === 'string' && ref !== '') return ref
+  if (typeof ref === 'object' && ref !== null) {
+    const rec = ref as Record<string, unknown>
+    if (typeof rec.id === 'string' && rec.id !== '') return rec.id
+    if (typeof rec.componentId === 'string' && rec.componentId !== '') return rec.componentId
+  }
+  return undefined
+}
+
+function isEyebrowComponent(comp: {
+  readonly type?: string
+  readonly properties?: Record<string, unknown>
+}): boolean {
+  if (comp.type === 'Badge') return true
+  if (comp.type === 'Text') return comp.properties?.variant === 'caption'
+  return false
+}
+
+export function surfaceHasLeadingTitle(surface: SurfaceModel<ReactCatalogComponent>): boolean {
+  const model = surface?.componentsModel
+  if (!model || typeof model.get !== 'function') return false
+  const visited = new Set<string>()
+  const inspect = (id: string | undefined, depth: number): boolean => {
+    if (!id || depth > 6 || visited.has(id)) return false
+    visited.add(id)
+    const comp = model.get(id)
+    if (!comp) return false
+    const props = (comp.properties ?? {}) as Record<string, unknown>
+    if (comp.type === 'EntityHeader') return true
+    if (comp.type === 'Text') {
+      const variant = typeof props.variant === 'string' ? props.variant : ''
+      if (LEADING_HEADING_VARIANTS.has(variant)) return true
+      const text = typeof props.text === 'string' ? props.text.trim() : ''
+      return LEADING_MD_HEADING_RE.test(text)
+    }
+    if (comp.type === 'Card') {
+      return inspect(extractChildRefId(props.child), depth + 1)
+    }
+    if (comp.type === 'Row') {
+      const children = props.children
+      if (!Array.isArray(children) || children.length === 0) return false
+      return inspect(extractChildRefId(children[0]), depth + 1)
+    }
+    if (comp.type === 'Column') {
+      const children = props.children
+      if (!Array.isArray(children) || children.length === 0) return false
+      const firstId = extractChildRefId(children[0])
+      if (inspect(firstId, depth + 1)) return true
+      if (firstId && children.length >= 2) {
+        const firstComp = model.get(firstId)
+        if (firstComp && isEyebrowComponent(firstComp)) {
+          return inspect(extractChildRefId(children[1]), depth + 1)
+        }
+      }
+      return false
+    }
+    return false
+  }
+  return inspect('root', 0)
+}
 
 const SKELETON_KPI_ROW = (
   <div className={css.skeletonKpiRow}>
@@ -1051,8 +1115,20 @@ export const SurfaceGroupView = memo(function SurfaceGroupView({
           .join(' / ') || 'A2UI'
       : 'A2UI')
 
+  const suppressRedundantOuterTitle =
+    !streaming &&
+    !readOnly &&
+    !headerRight &&
+    !usePerSurfaceTitles &&
+    shown.length === 1 &&
+    shown[0] !== undefined &&
+    surfaceHasLeadingTitle(shown[0])
+
   const showHeader = Boolean(
-    (!usePerSurfaceTitles && title) || streaming || readOnly || headerRight,
+    (!usePerSurfaceTitles && title && !suppressRedundantOuterTitle) ||
+      streaming ||
+      readOnly ||
+      headerRight,
   )
 
   return (

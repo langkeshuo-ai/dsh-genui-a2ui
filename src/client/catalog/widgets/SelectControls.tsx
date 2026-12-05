@@ -1,5 +1,6 @@
-import { useCallback, useContext, useDeferredValue, useId, useMemo, useState } from 'react'
+import { useCallback, useContext, useDeferredValue, useId, useMemo, useRef, useState } from 'react'
 import { SegmentedApi, SelectApi, SwitchApi } from '../../../shared/catalog-schema.ts'
+import { useHorizontalScrollEdges } from '../../dom-hooks.ts'
 import { useRuntimeMessages } from '../../i18n.ts'
 import { useDarkTheme } from '../../theme.ts'
 import {
@@ -12,7 +13,7 @@ import {
   DshSwitch,
 } from '../../ui/primitives.tsx'
 import css from '../Catalog.module.css'
-import { normalizeSelectOptions } from '../v3-helpers.ts'
+import { computeSegmentedLayout, normalizeSelectOptions } from '../v3-helpers.ts'
 import {
   computeDropdownSide,
   defineComponent,
@@ -292,27 +293,25 @@ export function DshSegmentedView({
   const showError = !readOnly && (touched || submitAttempted) && props.isValid === false
   const err = showError ? props.validationErrors?.[0] : undefined
 
-  const { segMinW, totalEstW } = useMemo(() => {
-    let total = 14
-    for (const opt of segOptions) {
-      let w = 34
-      for (const ch of opt.label) {
-        w += (ch.codePointAt(0) ?? 0) > 0xff ? 13.6 : 8
-      }
-      total += w
-    }
-    return {
-      totalEstW: Math.ceil(total),
-      segMinW: Math.max(160, Math.min(260, Math.ceil(total))),
-    }
-  }, [segOptions])
+  const { segMinW, useWrapGrid } = useMemo(
+    () => computeSegmentedLayout(segOptions.map((opt) => opt.label)),
+    [segOptions],
+  )
+  const segScrollRef = useRef<HTMLDivElement | null>(null)
+  const segScrollEdges = useHorizontalScrollEdges(
+    segScrollRef,
+    `${segOptions.length}:${useWrapGrid ? 1 : 0}:${segOptions.map((opt) => opt.label).join('\u0000')}`,
+  )
 
   if (segOptions.length === 0) return null
 
-  const useWrapGrid = segOptions.length >= 4 || totalEstW > 270
-
   return (
-    <div className={css.field} style={weightStyle(props.weight, segMinW)} data-a2ui-segmented="">
+    <div
+      className={css.field}
+      style={weightStyle(props.weight, segMinW)}
+      data-a2ui-segmented=""
+      data-segmented-layout={useWrapGrid ? 'wrap' : 'row'}
+    >
       {label || err ? (
         <div className={css.fieldHeader}>
           {label ? <span className={css.label}>{label}</span> : <span />}
@@ -365,7 +364,13 @@ export function DshSegmentedView({
           </div>
         </div>
       ) : (
-        <div className={css.segmentedHostWrap} aria-invalid={showError || undefined}>
+        <div
+          ref={segScrollRef}
+          className={css.segmentedHostWrap}
+          data-scroll-left={segScrollEdges.canScrollLeft ? 'true' : undefined}
+          data-scroll-right={segScrollEdges.canScrollRight ? 'true' : undefined}
+          aria-invalid={showError || undefined}
+        >
           <DshSegmentedControl
             id={segId}
             value={activeVal}
