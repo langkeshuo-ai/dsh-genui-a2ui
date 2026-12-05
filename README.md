@@ -239,6 +239,8 @@ dsh plugin --profile desktop add file:<打包出的 tgz 绝对路径>
 
 ## 给本仓库开发者的同步指南
 
+> 完整可照抄的流程（逐条命令 + 每步判断依据 + arch-graph 在位自检清单 + 测试假失败甄别）见 [同步上游更新标准流程](./docs/SYNC-UPSTREAM.zh-CN.md)。下面只是速览。
+
 本仓库 remote 布局：`origin` = 本 fork，`upstream` = [Geekhyt/dsh-genui-a2ui](https://github.com/Geekhyt/dsh-genui-a2ui)。
 
 跟上游发版同步：
