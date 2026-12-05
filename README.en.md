@@ -2,6 +2,9 @@
 
 [简体中文](./README.md) | **English** | [Developer and architecture guide](./docs/DEVELOPMENT.md)
 
+> [!IMPORTANT]
+> **This is a self-maintained fork**, not the official release. Based on [Geekhyt/dsh-genui-a2ui](https://github.com/Geekhyt/dsh-genui-a2ui) (MIT) v0.5.16 with a self-built **arch-graph fence renderer** merged in. See the Chinese README section「本 fork 新增：arch-graph 架构图围栏」for details. Thanks to upstream author Geekhyt and all contributors.
+
 [![CI](https://github.com/Geekhyt/dsh-genui-a2ui/actions/workflows/ci.yml/badge.svg)](https://github.com/Geekhyt/dsh-genui-a2ui/actions/workflows/ci.yml) [![npm version](https://img.shields.io/npm/v/dsh-genui-a2ui.svg)](https://www.npmjs.com/package/dsh-genui-a2ui) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE) [![Protocol: A2UI 1.0](https://img.shields.io/badge/Protocol-A2UI%201.0-10b981.svg)](https://github.com/google/A2UI) [![DSH: >= 0.2.0](https://img.shields.io/badge/DeepSeek%20Harness-%3E%3D%200.2.0-4f46e5.svg)](./package.json)
 
 **Don't just chat. Let AI speak in interfaces.**

@@ -2,6 +2,9 @@
 
 **简体中文** | [English](./README.en.md) | [开发与架构文档](./docs/DEVELOPMENT.zh-CN.md)
 
+> [!IMPORTANT]
+> **这是一个自建 fork**，不是官方发布版。基于 [Geekhyt/dsh-genui-a2ui](https://github.com/Geekhyt/dsh-genui-a2ui)（MIT 许可）v0.5.16，额外合并了自研的 **arch-graph 架构图围栏渲染器**。安装与构建说明见下方「本 fork 新增：arch-graph 架构图围栏」与「给本仓库开发者的同步指南」。感谢上游作者 Geekhyt 及所有贡献者。
+
 [![CI](https://github.com/Geekhyt/dsh-genui-a2ui/actions/workflows/ci.yml/badge.svg)](https://github.com/Geekhyt/dsh-genui-a2ui/actions/workflows/ci.yml) [![npm version](https://img.shields.io/npm/v/dsh-genui-a2ui.svg)](https://www.npmjs.com/package/dsh-genui-a2ui) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE) [![Protocol: A2UI 1.0](https://img.shields.io/badge/Protocol-A2UI%201.0-10b981.svg)](https://github.com/google/A2UI) [![DSH: >= 0.2.0](https://img.shields.io/badge/DeepSeek%20Harness-%3E%3D%200.2.0-4f46e5.svg)](./package.json)
 
 **别只靠文字聊天，让 AI 直接用界面与你沟通。**
@@ -200,8 +203,65 @@ dsh plugin --profile desktop add dsh-genui-a2ui
 - **26 类动态图表（`Chart`）**：柱状与横向排行图（`bar`）、折线图（`line`）、面积图（`area`）、双轴柱线混合图（`combo`）、增减归因瀑布图（`waterfall`）、置信/预测区间带图（`range`）、OKR/SLO 子弹图（`bullet`）、自动分箱直方图（`histogram`）、优化前后哑铃图（`dumbbell`）、南丁格尔玫瑰图（`rose`）、玉玦环形柱图（`radialBar`）、双向调用弦图（`chord`）、饼图与环图（`pie`）、散点与四象限气泡图（`scatter`）、雷达图（`radar`）、平行坐标图（`parallel`）、漏斗图（`funnel`）、仪表盘（`gauge`）、热力图（`heatmap`）、日历热力图（`calendar`）、矩形树图（`treemap`）、可下钻旭日图（`sunburst`）、桑基图（`sankey`）、箱线图（`boxplot`）、关系网络图（`graph`）、K 线图（`candlestick`），支持阶梯折线（`step`）、对数轴（`yScale="log"`）、100% 归一化堆叠（`stackMode="percent"`）、高亮区间带（`markArea`）、四象限双参考线（`referenceLine` + `referenceX`）、与 `Table` 0 ms 本地双向交叉筛选及一键 PNG/CSV 导出。
 - **结构与流程图（`Mermaid`）**：流程图、时序图、状态机图、类图、ER 图、甘特图、Git 分支图与思维导图，支持 `10%–2000%` 矢量无损缩放、指针中心滚轮缩放、按住拖拽漫游、自适应复位、全屏查看与源码切换。
 
+## 本 fork 新增：arch-graph 架构图围栏
+
+在上游全部能力之外，本 fork 把一个自研的架构图渲染器合并了进来。模型在回复里直接输出一个 ` ```arch-graph ` 围栏（内容是 JSON），对话流里就会渲染出一张可点击的分层架构图——不需要调用任何工具，纯围栏输出即可。
+
+```arch-graph
+{
+  "title": "发布流水线",
+  "direction": "tree",
+  "nodes": [
+    { "id": "ci", "label": "CI 检查", "status": "completed", "detail": "lint + 类型检查 + 单测", "role": "门禁" },
+    { "id": "pack", "label": "打包 tgz", "status": "completed", "dependsOn": ["ci"] },
+    { "id": "inst", "label": "替换安装", "status": "pending", "dependsOn": ["pack"] }
+  ]
+}
+```
+
+行为要点：
+
+- 节点按 `dependsOn` 最长路径自动分层；`direction` 支持 `tree`（自上而下）与 `leftright`（自左向右）。
+- 点击节点（或聚焦后按回车/空格）在图右侧展开详情面板，显示状态、角色、说明与上游依赖。
+- 状态六种：`pending` / `running` / `completed` / `failed` / `stopped` / `skipped`，全部使用 DSH 主题变量着色，深浅色主题自适应。
+- 上限：节点 ≤ 50、依赖边 ≤ 120、`label` ≤ 24 字、`detail` ≤ 600 字；数据不合法时界面明确报错，不猜测渲染。
+- 实现位置：校验器在 `src/shared/arch-graph-spec.ts`；渲染器在 `src/client/runtime/ArchGraphView.tsx`（懒加载，不占冷启动预算）；围栏写法说明经 `src/host/arch-graph-prompt.ts` 注入系统提示。
+
+### 本 fork 的安装方式
+
+上游的 npm 包不含本 fork 的 arch-graph 能力。使用本 fork 需从源码打包：
+
+```bash
+git clone https://github.com/langkeshuo-ai/dsh-genui-a2ui.git
+cd dsh-genui-a2ui && npm ci && npm run build && npm pack
+dsh plugin --profile desktop add file:<打包出的 tgz 绝对路径>
+```
+
+## 给本仓库开发者的同步指南
+
+本仓库 remote 布局：`origin` = 本 fork，`upstream` = [Geekhyt/dsh-genui-a2ui](https://github.com/Geekhyt/dsh-genui-a2ui)。
+
+跟上游发版同步：
+
+```bash
+git fetch upstream
+git merge upstream/main
+npm ci && npm run lint && npm run typecheck && npm run build && npm run check:bundle && npx vitest run
+git push origin main
+```
+
+改完自研代码后的打包发布（DSH 两阶段替换安装）：
+
+```bash
+npm pack --pack-destination <稳定产物目录>
+# DSH 内：remove_bundle dsh-genui-a2ui → install_bundle file:<tgz 绝对路径> → 重启 DSH
+```
+
+硬门禁提醒：冷启动块 `lib/client.js` 有 85 KB 原始体积红线（`.bundle-budget.json` 棘轮）。**新增冷启动代码前先考虑放进懒加载的 runtime 块**（`src/client/runtime/`，经 `src/client/chunks/runtime-chunk.ts` 出口暴露，shell 层只留加载壳），否则构建会被预算门禁直接拒绝。
+
 ## 文档与许可
 
 - [开发与架构文档（简体中文）](./docs/DEVELOPMENT.zh-CN.md) | [Developer and architecture guide (English)](./docs/DEVELOPMENT.md)
 - [贡献指南](./CONTRIBUTING.md) | [行为准则](./CODE_OF_CONDUCT.md) | [安全策略](./SECURITY.md) | [更新日志](./CHANGELOG.md)
 - 基于 [MIT License](./LICENSE) 开源，第三方开源依赖声明见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
+- arch-graph 围栏渲染器为本 fork 自研代码，同样以 MIT 许可随本仓库分发；上游原始版权声明见 LICENSE 文件头。
