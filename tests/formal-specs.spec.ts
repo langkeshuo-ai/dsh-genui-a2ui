@@ -2,7 +2,55 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { AgentToRendererMessage } from '@a2ui/agent'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.hoisted(() => {
+  if (typeof globalThis.HTMLElement === 'undefined') {
+    ;(globalThis as Record<string, unknown>).HTMLElement = class {}
+  }
+  if (typeof globalThis.customElements === 'undefined') {
+    const reg = new Map<string, unknown>()
+    ;(globalThis as Record<string, unknown>).customElements = {
+      get: (name: string) => reg.get(name),
+      define: (name: string, ctor: unknown) => reg.set(name, ctor),
+    }
+  }
+})
+
+vi.mock('@deepseek-ai/dsh-client-ui-primitives', () => ({
+  Button: undefined,
+  Checkbox: undefined,
+  Switch: undefined,
+  Input: undefined,
+  Pill: undefined,
+  SegmentedTabs: undefined,
+  SegmentedControl: undefined,
+  Tag: undefined,
+  Modal: undefined,
+  Menu: undefined,
+  Toast: undefined,
+  Tooltip: undefined,
+  CodeBlock: undefined,
+  JsonTree: undefined,
+  DisclosureRow: undefined,
+  MarkdownText: undefined,
+  StateDot: undefined,
+  HoverCard: undefined,
+  HoverCardGroup: undefined,
+  ImageLightbox: undefined,
+  FileTypeIcon: undefined,
+  PathLabel: undefined,
+  LinkIconRegular: undefined,
+  TextShimmer: undefined,
+  IconAppsAddOutlineRegular: undefined,
+  IconSearchOutlineRegular: undefined,
+  IconChevronDownOutlineRegular: undefined,
+  IconChevronUpOutlineRegular: undefined,
+  IconCheckOutlineRegular: undefined,
+  IconWarningOutlineRegular: undefined,
+}))
 import {
   discoverSpecs,
   parseTlcOutput,
@@ -15,12 +63,22 @@ import {
 } from '../scripts/verify-tla.mjs'
 import {
   countMermaidDiagramCacheEntries,
+  loadRuntimeChunk,
   MAX_MERMAID_CACHE_ENTRIES,
   resetMermaidDiagramCacheForTests,
   seedMermaidDiagramCacheForTests,
   subscribeMermaidDiagram,
 } from '../src/client/chunk-loader.ts'
+import { A2uiToolView, type ChatExternalStore } from '../src/client/shell/ToolView.tsx'
+import { A2uiTurnTailView } from '../src/client/shell/TurnTailView.tsx'
+import {
+  A2UI_SURFACE_NODE_KIND,
+  type ChatTargetSnapshot,
+  isTurnClosedForCall,
+  isTurnOpenInSnapshot,
+} from '../src/client/shell/turn-surfaces.ts'
 import { PendingAskRegistry } from '../src/host/ask-tool.ts'
+import { SurfaceSessions } from '../src/host/generator.ts'
 import {
   collectMessageComponents,
   collectMessageSurfaceIds,
@@ -321,5 +379,154 @@ describe('TLA+ formal state-machine specifications & TLC verification', () => {
     for (const rel of skillPaths) {
       expect(existsSync(resolve(ROOT_DIR, rel)), `stale formal-verify path: ${rel}`).toBe(true)
     }
+  })
+
+  it('enforces SurfaceTurnLifecycle NoAnswerBlackoutGap and NoDualAnswerMount across StreamStart -> ToolSettleAnswer -> CloseAnswerTurn', async () => {
+    await loadRuntimeChunk()
+    const ui = 'surface("s1")\nroot = Card(Text("Live"))'
+    const messages = new SurfaceSessions().compile('sess-tla-handoff', ui)
+    const args = {
+      text: (k: string) =>
+        k === 'ui' ? ui : k === 'title' ? 'Live' : k === 'placement' ? 'answer' : undefined,
+    }
+    const meta = {
+      kind: 'dsh-a2ui',
+      version: 1,
+      title: 'Live',
+      placement: 'answer',
+      surfaceIds: ['s1'],
+      messages,
+    }
+    const makeSnap = (status: 'open' | 'closed'): ChatTargetSnapshot => ({
+      nodes: new Map([
+        [
+          'call-1',
+          {
+            kind: 'tool-call',
+            id: 'call-1',
+            anchorSeq: 10,
+            location: { turn: { turn: 1, status } },
+            data: { root: { callId: 'call-1', name: 'a2ui_render', phase: 'result' } },
+          },
+        ],
+        [
+          'a2ui:call-1',
+          {
+            kind: A2UI_SURFACE_NODE_KIND,
+            id: 'call-1',
+            anchorSeq: 11,
+            location: { turn: { turn: 1, status } },
+            data: {
+              callId: 'call-1',
+              turn: 1,
+              seq: 11,
+              title: 'Live',
+              placement: 'answer',
+              surfaceIds: ['s1'],
+              messages,
+            },
+          },
+        ],
+      ]),
+    })
+
+    const openSnap = makeSnap('open')
+    expect(isTurnClosedForCall(openSnap, 'call-1')).toBe(false)
+    expect(isTurnOpenInSnapshot(openSnap, 1)).toBe(true)
+    const openStore: ChatExternalStore = {
+      subscribe: () => () => {},
+      getSnapshot: () => openSnap,
+    }
+    const toolOpenHtml = renderToStaticMarkup(
+      createElement(A2uiToolView, {
+        callId: 'call-1',
+        toolName: 'a2ui_render',
+        phase: 'result',
+        sessionId: 'sess-tla-handoff',
+        chatStore: openStore,
+        block: { callId: 'call-1', args, isError: false, meta } as never,
+      }),
+    )
+    const tailOpenHtml = renderToStaticMarkup(
+      createElement(A2uiTurnTailView, {
+        turn: { turn: 1 },
+        seq: 10,
+        sessionId: 'sess-tla-handoff',
+        chatStore: openStore,
+      }),
+    )
+    expect(toolOpenHtml).toContain('data-state="live-settled"')
+    expect(toolOpenHtml).toContain('data-dsh-a2ui-card=""')
+    expect(tailOpenHtml).toBe('')
+
+    const closedSnap = makeSnap('closed')
+    expect(isTurnClosedForCall(closedSnap, 'call-1')).toBe(true)
+    expect(isTurnOpenInSnapshot(closedSnap, 1)).toBe(false)
+    const closedStore: ChatExternalStore = {
+      subscribe: () => () => {},
+      getSnapshot: () => closedSnap,
+    }
+    const toolClosedHtml = renderToStaticMarkup(
+      createElement(A2uiToolView, {
+        callId: 'call-1',
+        toolName: 'a2ui_render',
+        phase: 'result',
+        sessionId: 'sess-tla-handoff',
+        chatStore: closedStore,
+        block: { callId: 'call-1', args, isError: false, meta } as never,
+      }),
+    )
+    const tailClosedHtml = renderToStaticMarkup(
+      createElement(A2uiTurnTailView, {
+        turn: { turn: 1, status: 'closed' },
+        seq: 11,
+        sessionId: 'sess-tla-handoff',
+        chatStore: closedStore,
+      }),
+    )
+    expect(toolClosedHtml).toContain('data-state="ok"')
+    expect(toolClosedHtml).not.toContain('data-dsh-a2ui-card')
+    expect(tailClosedHtml).toContain('data-a2ui-turn-tail="1"')
+    expect(tailClosedHtml).toContain('data-dsh-a2ui-card=""')
+
+    const moveToDockSnap: ChatTargetSnapshot = {
+      nodes: new Map([
+        ...[...openSnap.nodes.values()].map((n, idx) => [`n-${idx}`, n] as const),
+        [
+          'a2ui:call-2',
+          {
+            kind: A2UI_SURFACE_NODE_KIND,
+            id: 'call-2',
+            anchorSeq: 12,
+            location: { turn: { turn: 1, status: 'open' } },
+            data: {
+              callId: 'call-2',
+              turn: 1,
+              seq: 12,
+              title: 'Live Dock',
+              placement: 'dock',
+              surfaceIds: ['s1'],
+              messages,
+            },
+          },
+        ],
+      ]),
+    }
+    const moveStore: ChatExternalStore = {
+      subscribe: () => () => {},
+      getSnapshot: () => moveToDockSnap,
+    }
+    const toolMovedHtml = renderToStaticMarkup(
+      createElement(A2uiToolView, {
+        callId: 'call-1',
+        toolName: 'a2ui_render',
+        phase: 'result',
+        sessionId: 'sess-tla-handoff',
+        chatStore: moveStore,
+        block: { callId: 'call-1', args, isError: false, meta } as never,
+      }),
+    )
+    expect(toolMovedHtml).toContain('data-state="ok"')
+    expect(toolMovedHtml).not.toContain('data-dsh-a2ui-card')
   })
 })

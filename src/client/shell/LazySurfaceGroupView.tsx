@@ -16,7 +16,7 @@ import {
 import { useShellMessages } from '../i18n.ts'
 import type { SurfaceGroupViewProps } from '../runtime/SurfaceView.tsx'
 import type { StreamingCompileSnapshot, StreamingExpressSession } from '../runtime/streaming.ts'
-import css from '../SurfaceView.module.css'
+import css from './ShellSurface.module.css'
 
 const SKELETON_BLOCK = <div className={css.skeletonBlock} />
 

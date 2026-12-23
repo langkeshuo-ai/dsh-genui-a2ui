@@ -113,17 +113,63 @@ function looksLikeInlineMathFromDigit(text: string, dollarIdx: number): boolean 
   return /[=<>^_\\]/.test(tail) || /^\s*[+\-*/]\s*[A-Za-z0-9(\\]/.test(tail)
 }
 
+function leadingIndentColumns(line: string): number {
+  let cols = 0
+  for (let idx = 0; idx < line.length; idx += 1) {
+    const c = line[idx]
+    if (c === ' ') {
+      cols += 1
+    } else if (c === '\t') {
+      cols += 4 - (cols % 4)
+    } else {
+      break
+    }
+  }
+  return cols
+}
+
+const LIST_MARKER_LINE_RE = /^\s{0,3}(?:[-*+]|\d{1,9}[.)])(?:\s|$)/
+const LEAF_BLOCK_LINE_RE = /^\s{0,3}(?:#{1,6}(?:\s|$)|(?:[-*_]\s*){3,}$)/
+
 export function escapeCurrencyDollarsForMarkdown(text: string): string {
   if (!text.includes('$')) return text
 
   let out = ''
   let i = 0
   const len = text.length
+  let prevLineAllowsIndentedCode = true
+  let inListBlock = false
 
   while (i < len) {
     const ch = text[i]!
 
     if (i === 0 || text[i - 1] === '\n') {
+      const nl = text.indexOf('\n', i)
+      const lineEnd = nl === -1 ? len : nl
+      const lineNext = nl === -1 ? len : nl + 1
+      const lineSlice = text.slice(i, lineEnd)
+      if (lineSlice.trim() === '') {
+        out += text.slice(i, lineNext)
+        i = lineNext
+        prevLineAllowsIndentedCode = !inListBlock
+        continue
+      }
+      const indentCols = leadingIndentColumns(lineSlice)
+      if (prevLineAllowsIndentedCode && !inListBlock && indentCols >= 4) {
+        out += text.slice(i, lineNext)
+        i = lineNext
+        prevLineAllowsIndentedCode = true
+        continue
+      }
+      if (LIST_MARKER_LINE_RE.test(lineSlice)) {
+        inListBlock = true
+        prevLineAllowsIndentedCode = false
+      } else if (inListBlock && indentCols >= 2) {
+        prevLineAllowsIndentedCode = false
+      } else {
+        inListBlock = false
+        prevLineAllowsIndentedCode = LEAF_BLOCK_LINE_RE.test(lineSlice)
+      }
       let indent = 0
       while (indent < 3 && i + indent < len && text[i + indent] === ' ') indent += 1
       const fenceStart = i + indent
@@ -152,18 +198,19 @@ export function escapeCurrencyDollarsForMarkdown(text: string): string {
           let search = firstNl + 1
           let closeEnd = len
           while (search < len) {
-            const nl = text.indexOf('\n', search)
-            const lineEnd = nl === -1 ? len : nl
-            const trimmed = text.slice(search, lineEnd).trim()
+            const innerNl = text.indexOf('\n', search)
+            const innerLineEnd = innerNl === -1 ? len : innerNl
+            const trimmed = text.slice(search, innerLineEnd).trim()
             if (trimmed.startsWith(fence) && trimmed.replaceAll(fenceChar, '') === '') {
-              closeEnd = nl === -1 ? len : nl + 1
+              closeEnd = innerNl === -1 ? len : innerNl + 1
               break
             }
-            if (nl === -1) break
-            search = nl + 1
+            if (innerNl === -1) break
+            search = innerNl + 1
           }
           out += text.slice(i, closeEnd)
           i = closeEnd
+          prevLineAllowsIndentedCode = true
           continue
         }
       }

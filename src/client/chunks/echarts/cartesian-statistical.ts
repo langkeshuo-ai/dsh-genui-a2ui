@@ -1,4 +1,5 @@
 import type * as echarts from 'echarts/core'
+import { truncateByVisualWidth } from './scale-helpers.ts'
 import {
   type ChartBuildContext,
   ZOOM_LEGEND_BOTTOM,
@@ -784,26 +785,57 @@ export function buildStatisticalChartOption(
       Number.isFinite(props.referenceLine) &&
       bins.length > 0
     ) {
-      let targetIdx = bins.findIndex(
-        (b, i) =>
-          props.referenceLine! >= b.start &&
-          (i === bins.length - 1 ? props.referenceLine! <= b.end : props.referenceLine! < b.end),
+      const refVal = props.referenceLine
+      const firstBin = bins[0]!
+      const lastBin = bins[bins.length - 1]!
+      const targetIdx = bins.findIndex(
+        (b, i) => refVal >= b.start && (i === bins.length - 1 ? refVal <= b.end : refVal < b.end),
       )
-      if (targetIdx < 0) {
-        targetIdx = props.referenceLine! < bins[0]!.start ? 0 : bins.length - 1
-      }
       const refLbl =
         props.referenceLabel !== undefined && props.referenceLabel.trim() !== ''
           ? sanitizeChartLabel(props.referenceLabel)
-          : String(props.referenceLine)
-      refMarkLine = buildRefLine(
-        theme.textDanger,
-        'end',
-        targetIdx,
-        refLbl,
-        true,
-        pickVerticalMarkLineAlign(targetIdx, 0, Math.max(1, bins.length - 1)),
-      )
+          : String(refVal)
+      if (targetIdx >= 0) {
+        refMarkLine = buildRefLine(
+          theme.textDanger,
+          'end',
+          targetIdx,
+          refLbl,
+          true,
+          pickVerticalMarkLineAlign(targetIdx, 0, Math.max(1, bins.length - 1)),
+        )
+      } else {
+        const isAbove = refVal > lastBin.end
+        const edgeIdx = isAbove ? bins.length - 1 : 0
+        const edgeBound = formatCompactTickNum(isAbove ? lastBin.end : firstBin.start)
+        const shortRef = truncateByVisualWidth(refLbl, isCompact ? 14 : 24)
+        const offScaleLbl = isAbove
+          ? `${shortRef} (>${edgeBound}) →`
+          : `← ${shortRef} (<${edgeBound})`
+        refMarkLine = {
+          silent: true,
+          animation: false,
+          symbol: ['none', 'none'],
+          lineStyle: { color: 'rgba(0,0,0,0)', width: 1, opacity: 1 },
+          label: {
+            show: true,
+            position: 'end',
+            rotate: 0,
+            align: isAbove ? 'right' : 'left',
+            distance: 4,
+            color: theme.textDanger,
+            backgroundColor: dark ? 'rgba(20, 24, 36, 0.90)' : 'rgba(255, 255, 255, 0.92)',
+            borderColor: theme.textDanger,
+            borderWidth: 1,
+            borderRadius: 4,
+            padding: isCompact ? [1, 4] : [2, 5],
+            fontSize: isCompact ? 9.5 : 10,
+            fontWeight: 600,
+            formatter: () => offScaleLbl,
+          },
+          data: [{ xAxis: edgeIdx }],
+        }
+      }
     }
     const estW = chartWidth(540)
     const maxCatW = isCompact

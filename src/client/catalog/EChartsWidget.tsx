@@ -68,6 +68,8 @@ export interface ChartWidgetProps {
   readonly referenceX?: number | undefined
   readonly referenceXLabel?: string | undefined
   readonly bins?: number | undefined
+  readonly handoffKey?: string | undefined
+  readonly handoffRole?: 'preview' | 'settled' | undefined
   readonly action?: ((options?: ActionDispatchOptions) => Promise<unknown> | unknown) | undefined
   readonly weight?: number | undefined
 }
@@ -162,6 +164,8 @@ export const EChartsWidget = memo(function EChartsWidget(props: ChartWidgetProps
     referenceX,
     referenceXLabel,
     bins,
+    handoffKey,
+    handoffRole,
     action,
     weight,
   } = props
@@ -445,6 +449,8 @@ export const EChartsWidget = memo(function EChartsWidget(props: ChartWidgetProps
     mounted: chartHasData && !loadError && !buildError,
     chartKind: kind,
     dataIdentity: data,
+    handoffKey,
+    handoffRole,
     onPointClick: handlePointClick,
     onContainerWidth: handleContainerWidth,
   })

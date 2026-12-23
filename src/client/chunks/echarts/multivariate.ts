@@ -422,16 +422,47 @@ export function buildMultivariateChartOption(
     let rangeStart = `${curYear}-01-01`
     let rangeEnd = `${curYear}-06-30`
     if (parsedCells.length > 0) {
+      const plausible = parsedCells.filter(([iso]) => {
+        const y = Number(iso.slice(0, 4))
+        return y >= 1900 && y <= curYear + 50
+      })
+      if (plausible.length > 0) {
+        parsedCells = plausible
+      }
+      const firstYear = Number(parsedCells[0]![0].slice(0, 4))
+      const lastYear = Number(parsedCells[parsedCells.length - 1]![0].slice(0, 4))
+      if (lastYear - firstYear > 3) {
+        const yearCounts = new Map<number, number>()
+        for (const [iso] of parsedCells) {
+          const y = Number(iso.slice(0, 4))
+          yearCounts.set(y, (yearCounts.get(y) ?? 0) + 1)
+        }
+        const uniqueYears = [...yearCounts.keys()].sort((a, b) => a - b)
+        let bestEndYear = uniqueYears[uniqueYears.length - 1]!
+        let bestCount = -1
+        for (const anchorYear of uniqueYears) {
+          let count = 0
+          for (const [y, c] of yearCounts) {
+            if (y >= anchorYear - 2 && y <= anchorYear) count += c
+          }
+          if (count > bestCount || (count === bestCount && anchorYear > bestEndYear)) {
+            bestCount = count
+            bestEndYear = anchorYear
+          }
+        }
+        const winStart = `${String(Math.max(0, bestEndYear - 2)).padStart(4, '0')}-01-01`
+        const winEnd = `${String(bestEndYear).padStart(4, '0')}-12-31`
+        const filtered = parsedCells.filter(([iso]) => iso >= winStart && iso <= winEnd)
+        if (filtered.length > 0) {
+          parsedCells = filtered
+        }
+      }
       const firstIso = parsedCells[0]![0]
       const lastIso = parsedCells[parsedCells.length - 1]![0]
       const endYear = Number(lastIso.slice(0, 4))
-      const startYear = Number(firstIso.slice(0, 4))
-      rangeStart = endYear - startYear > 3 ? `${endYear - 2}-01-01` : `${firstIso.slice(0, 7)}-01`
-      if (endYear - startYear > 3) {
-        parsedCells = parsedCells.filter(([iso]) => iso >= rangeStart)
-      }
       const endMonth = Number(lastIso.slice(5, 7))
       const lastDay = new Date(Date.UTC(endYear, endMonth, 0)).getUTCDate()
+      rangeStart = `${firstIso.slice(0, 7)}-01`
       rangeEnd = `${lastIso.slice(0, 7)}-${String(lastDay).padStart(2, '0')}`
     }
 

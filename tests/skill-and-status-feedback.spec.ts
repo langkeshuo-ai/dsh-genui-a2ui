@@ -154,7 +154,25 @@ describe('Issue 1 & Issue 2 regression suite: dynamic skill unregistration and b
     const agentA = { session: { id: 'sess-a' } }
     const agentB = { session: { id: 'sess-b' } }
     const agentC = { session: { id: 'sess-c' } }
-    const subAgent = { session: { id: 'sess-sub', header: { parentSession: 'sess-a' } } }
+    const forkedMainAgent = {
+      session: {
+        id: 'sess-fork',
+        header: { id: 'sess-fork', parentSession: 'sess-a', isSeeded: true },
+      },
+    }
+    const subAgent = {
+      options: { subagentDepth: 1 },
+      session: {
+        id: 'sess-sub',
+        header: {
+          id: 'sess-sub',
+          parentSession: 'sess-a',
+          origin: 'subagent',
+          delegationDepth: 1,
+          isSeeded: false,
+        },
+      },
+    }
 
     const initialList = await registeredProvider!.list({ cwd: '/repo', scope: agentA })
     expect(initialList).toHaveLength(DOMAIN_SKILL_NAMES.length)
@@ -185,6 +203,16 @@ describe('Issue 1 & Issue 2 regression suite: dynamic skill unregistration and b
     expect(
       await registeredProvider!.get(initialList[1]!, { cwd: '/repo', scope: subAgent }),
     ).toBeUndefined()
+
+    const forkedList = await registeredProvider!.list({ cwd: '/repo', scope: forkedMainAgent })
+    expect(forkedList).toHaveLength(DOMAIN_SKILL_NAMES.length)
+    expect(forkedList.map((c) => c.name)).toEqual([...DOMAIN_SKILL_NAMES])
+    const forkedLoaded = await registeredProvider!.get(initialList[0]!, {
+      cwd: '/repo',
+      scope: forkedMainAgent,
+    })
+    expect(forkedLoaded?.name).toBe(SKILL_NAME)
+    expect(forkedLoaded?.content).toContain('Availability guard (`/a2ui off`)')
 
     const beforeInval = invalidateCount
     tierCommandDef!.handler({ agent: agentA, rawInput: 'on' })

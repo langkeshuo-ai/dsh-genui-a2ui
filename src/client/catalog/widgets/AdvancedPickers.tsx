@@ -1,6 +1,8 @@
 import { useCallback, useContext, useDeferredValue, useId, useMemo, useState } from 'react'
 import { DateRangeApi, MultiSelectApi, NumberInputApi } from '../../../shared/catalog-schema.ts'
+import { parseHumanNumber } from '../../../shared/number-parse.ts'
 import { formatNativeTemporalValue } from '../../../shared/temporal.ts'
+import { isImeComposingEvent } from '../../dom-hooks.ts'
 import { useRuntimeMessages } from '../../i18n.ts'
 import { useDarkTheme } from '../../theme.ts'
 import {
@@ -57,9 +59,9 @@ export const DshNumberInputImpl = defineComponent<{
   const [prevValueKey, setPrevValueKey] = useState<string | null>(null)
   const [rawVal, commitValue] = useWritablePropState(context, 'value', props.value, props.setValue)
 
-  const hasRawVal = rawVal !== undefined && rawVal !== null && String(rawVal).trim() !== ''
-  const numVal = hasRawVal ? Number(rawVal) : Number.NaN
-  const hasValidNum = hasRawVal && Number.isFinite(numVal)
+  const parsedVal = parseHumanNumber(rawVal)
+  const numVal = parsedVal ?? Number.NaN
+  const hasValidNum = parsedVal !== null
   const rawSafeMin =
     typeof props.min === 'number' && Number.isFinite(props.min) ? props.min : undefined
   const rawSafeMax =
@@ -78,9 +80,9 @@ export const DshNumberInputImpl = defineComponent<{
     setPrevValueKey(valueKey)
     if (focused) {
       const trimmedDraft = draft.trim()
-      const parsedDraft = trimmedDraft === '' ? Number.NaN : Number(trimmedDraft)
+      const parsedDraft = parseHumanNumber(trimmedDraft)
       const draftMatches =
-        (hasValidNum && Number.isFinite(parsedDraft) && parsedDraft === numVal) ||
+        (hasValidNum && parsedDraft !== null && parsedDraft === numVal) ||
         (!hasValidNum && trimmedDraft === '')
       if (!draftMatches) {
         setDraft(valueKey)
@@ -173,8 +175,8 @@ export const DshNumberInputImpl = defineComponent<{
                 }
                 return
               }
-              const parsed = Number(trimmed)
-              if (!Number.isFinite(parsed)) {
+              const parsed = parseHumanNumber(trimmed)
+              if (parsed === null) {
                 setDraft(hasValidNum ? String(numVal) : '')
                 return
               }
@@ -184,7 +186,7 @@ export const DshNumberInputImpl = defineComponent<{
               if (!hasValidNum || clamped !== numVal) commitValue(clamped)
             }}
             onKeyDown={(e) => {
-              if (readOnly) return
+              if (readOnly || isImeComposingEvent(e)) return
               const noMods = !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey
               if (e.key === 'ArrowUp') {
                 e.preventDefault()
@@ -208,7 +210,7 @@ export const DshNumberInputImpl = defineComponent<{
               if (readOnly) return
               setTouched(true)
               const rawText = e.target.value
-              if (!/^-?\d*\.?\d*(?:[eE][+-]?\d*)?$/.test(rawText.trim())) return
+              if (!/^-?[\d,]*\.?\d*(?:[eE][+-]?\d*)?$/.test(rawText.trim())) return
               setDraft(rawText)
               const trimmed = rawText.trim()
               if (trimmed === '') {
@@ -223,8 +225,8 @@ export const DshNumberInputImpl = defineComponent<{
               ) {
                 return
               }
-              const parsed = Number(trimmed)
-              if (Number.isFinite(parsed)) {
+              const parsed = parseHumanNumber(trimmed)
+              if (parsed !== null) {
                 commitValue(parsed)
               }
             }}
@@ -440,7 +442,7 @@ export const DshMultiSelectImpl = defineComponent<{
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
-                if (readOnly) return
+                if (readOnly || isImeComposingEvent(e)) return
                 if (e.key === 'Enter' && allowCreate && query.trim() !== '') {
                   e.preventDefault()
                   const clean = query.trim()

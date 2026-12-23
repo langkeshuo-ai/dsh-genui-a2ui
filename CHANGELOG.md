@@ -2,6 +2,62 @@
 
 All notable changes to `dsh-genui-a2ui` are documented in this file.
 
+## [0.5.20] - 2026-12-21
+
+### Fixed
+- **Dynamic KV Redaction & Secret-Key Precision (`src/shared/redaction.ts`, `src/shared/constants.ts`, `src/host/generator.ts`, `src/host/ask-tool.ts`, `src/client/runtime/SurfaceView.tsx`, `src/client/catalog/v6-helpers.ts`, `src/client/catalog/widgets/InteractiveLists.tsx`)**:
+  - Stopped persisting positional array-index pointers (`/env/0/value`) across `KvEditor` edits so deleting a leading secret row no longer strips the shifted benign entry's `value` (`HOST=example.com`) upon `a2ui_ask` or `a2ui_render` submission.
+  - Added snapshot-time dynamic KV redaction (`includeDynamicArrayPointers = true` on live `dataModels` / `context` / drafts, `false` on draft restoration) plus prefix-guarded live secret promotion (`prevLiveSecretsBySurface`) and explicit `sensitive: true` / `masked: true` preservation across key/value edits, scrubbing 3-char KV PINs and typed-then-deleted secrets without corrupting unrelated prefix fields.
+  - Refined `isSecretKey()` with benign-word exclusions (`service_pass_rate`, `proxy_pass`, `client_pass_count`, `app_test_pass`) and `service_account_key` coverage, and skipped duplicate-key overwrites on object-backed `KvEditor`.
+- **Unified Numeric Parsing, SLA Precision, Table Bars, cURL Merging & Markdown Indented Code (`src/shared/number-parse.ts`, `src/shared/markdown-currency.ts`, `src/client/catalog/`)**:
+  - Extracted pure zero-dependency `src/shared/number-parse.ts` (`parseHumanNumber`, `normalizeFiniteNumber`, `formatHighPrecisionBelowHundred`) to preserve safe integers in `sum/avg/min/max` (`123456789012345`), parse formatted numbers in `NumberInput` (`"1,000"` -> `1001`) and `MetricRing` (`"$100"` -> `100`), apply geometry-driven magnitude compaction (`123.5M` at `64px`), and eliminate `-0` / precision loss in `Table` summary footers (`-0.0001`).
+  - Replaced naive `Table` `format: "bar"` scalar extraction with column-level unit-family normalization (`bytes`, `duration`, `magnitude`, `percent`, `plain`) so `100KB` vs `2MB` (`5%` vs `100%`) and `500ms` vs `1.2s` (`41.7%` vs `100%`) scale accurately, unitless `0` stays compatible with any family, mixed-unit columns suppress bars, and uniform-unit columns (`ms`, `B`, `KB`, `s`) honor explicit `col.max`.
+  - Fixed `buildEndpointCurl()` to merge query parameters via `URLSearchParams` deduplication while preserving existing `?query`, `#hash`, and `{template}` path segments, and updated `escapeCurrencyDollarsForMarkdown()` with CommonMark §4.4 list-block tracking so 4-space / tab indented code blocks preserve `$100` verbatim while loose/multi-paragraph lists keep currency escaping.
+- **ECharts Data Integrity (`src/client/chunks/echarts/`)**:
+  - Prioritized `actual`/`value`/`current`/`score` over `target`/`goal`/`max` in `bullet` charts and enforced monotonic 2-element `ranges` (`[40, 100]`).
+  - Delegated `formatCompactTickNum` (`99.9 < |v| < 100`) to `formatHighPrecisionBelowHundred` so high-SLA `gauge` values render `99.995` instead of `100`.
+  - Replaced out-of-range `histogram` `referenceLine` bin-clamping with a transparent-stroke top-edge pill indicator (`SLO 500 (>100) →`), eliminating false vertical lines drawn across the last bin while remaining legible in Dark and Light themes.
+  - Fixed `normalizeIsoDate()` millisecond threshold (`< 1e10`), single-digit month/day explicit timezone offsets (`2026-1-5T23:30:00-05:00` -> `2026-01-06`), and `calendar` implausible-year filtering / densest 3-year window anchoring (`<= 1001` safe).
+- **Mermaid CSS Allowlist, CJK IME Composition Guard, Read-Only Copyability & `/a2ui status` Side-Effect (`src/client/chunks/mermaid-chunk.ts`, `src/client/dom-hooks.ts`, `src/client/runtime/SurfaceView.tsx`, `src/client/index.ts`, `src/index.ts`)**:
+  - Replaced Mermaid inline style property blocklisting with strict CSS property-name validation and a 24-property visual allowlist, preventing hex-escape bypasses (`\70 osition:fixed`, `\7a -index:99999`).
+  - Added `isImeComposingEvent()` across `dispatchTopEscape`, `MultiSelect`, `NumberInput`, and `moveRovingFocus` so CJK IME `Enter` / `Escape` (`isComposing` / `keyCode === 229`) never create stray tags or dismiss overlays prematurely.
+  - Removed DOM `inert` on superseded/read-only surfaces so historical text stays selectable and searchable while disabling interactive controls (`Table` search/sort, `Tree` search, `KvEditor` reveal, `ImageCompare` slider) via `SurfaceReadOnlyContext`.
+  - Split read-only `/a2ui status` messages (`statusEnabled` / `statusDisabled`) from toggle confirmations so checking status never mutates persisted `localStorage` state.
+
+### Changed
+- **Shell CSS Split, CI Parity, Invariant #40 & Unmocked Mermaid Smoke Gate (`src/client/shell/ShellSurface.module.css`, `scripts/check-invariants.mjs`, `scripts/check-mermaid-smoke.mjs`, `.github/workflows/`, `tests/`)**:
+  - Split 7 shell-only CSS classes into `src/client/shell/ShellSurface.module.css` and pruned dead rules from `src/client/SurfaceView.module.css`, reducing cold-boot `lib/client.js` from `84.79 kB` to `78.50 kB` raw (`22.68 kB` gzip).
+  - Added architectural invariant rule #40 (`ime-composition-guard`), fixed multi-CSS-module import scanning in `checkCssModuleKeyExists`, added unmocked `lib/client.mermaid.js` 8-diagram smoke check (`npm run check:mermaid`), aligned `biome.json` schema (`2.6.9`), and added `biome check --assist-enabled=false .` and a `react19-compat` job to GitHub Actions CI.
+  - Added unit and DOM regression coverage in `tests/generalization-v0520.spec.ts` and `tests/generalization-v0520.dom.spec.tsx`.
+  - Verified full automated, formal & live release gate: **54 suites / 342 tests**, **40/40** architectural invariants, **0** comments, **4/4** strict TLA+ formal specs, **6/6** bundle budgets (`lib/index.js = 845.36 kB / 231.09 kB gzip`, `lib/client.js = 78.50 kB / 22.68 kB gzip`), `check:mermaid`, `eval:check` (`31/31`, `64/64` components, `100%` routing), `check:host-api` (97 host contracts), live `qa:e2e` (**26/26**), live `qa:visual` (**8/8** Dark & Light), and 8 live DeepSeek Harness Web before-vs-after verification scenarios (`0` console/page errors).
+
+## [0.5.19] - 2026-12-16
+
+### Fixed
+- **Zero-Flicker Streaming-to-Settled Chart Handoff Between `ToolView` and `TurnTailView` (`src/client/shell/`, `src/client/runtime/SurfaceView.tsx`, `src/client/dom-hooks.ts`, `src/client/catalog/`, `#31`)**:
+  - Added a unified `WeakMap<ChatTargetSnapshot, SnapshotTurnIndex>` turn-closure index in `src/client/shell/turn-surfaces.ts` (`isTurnClosedForCall`, `isTurnOpenInSnapshot`) so `A2uiToolView` keeps settled `answer` surfaces mounted (`data-state="live-settled"`, `handoffRole="preview"`) after `tool/result` until `turn/end` closes the turn, eliminating the blackout gap before `conversation.chat.turnTail` mounts while guaranteeing strict mutual exclusion with `TurnTailView` (`handoffRole="settled"`) and zero extra re-renders on historical rows.
+  - Added semantic surface-map equivalence checking (`areSurfaceMapsSemanticallyEquivalent`) in `src/client/runtime/SurfaceView.tsx` so switching from incremental client streaming messages (`StreamingExpressSession`) to the host's coalesced settled message reuses the existing surface and ECharts instance in place instead of calling `deleteSurface` and remounting.
+  - Switched ECharts mount initialization and option synchronization in `src/client/dom-hooks.ts` to synchronous `useIsomorphicLayoutEffect`, and added a bounded `chartHandoffRegistry` (`MAX_CHART_HANDOFF_ENTRIES = 128`, populated on `preview` unmount and consumed once by the matching `settled` chart via `SurfaceChartHandoffContext`) to suppress redundant ~1000ms entrance animation replay across the same-frame slot handoff while preserving interactive transitions afterward.
+
+### Changed
+- **Formal Model Alignment & Regression Verification (`specs/SurfaceTurnLifecycle.{tla,cfg}`, `docs/adr/ADR-0008-formal-verification-and-invariants.md`, `tests/`)**:
+  - Extended `specs/SurfaceTurnLifecycle.tla` and `SurfaceTurnLifecycle.cfg` with `result_open`, `ToolSettleAnswer`, `MoveAnswerToDock`, `CloseAnswerTurn`, `NoDualAnswerMount`, and `NoAnswerBlackoutGap` invariants, and synced `docs/adr/ADR-0008-formal-verification-and-invariants.md`.
+  - Added handoff continuity, semantic equivalence, synchronous animation suppression, and TLC counterexample regression tests in `tests/interactive-dom-convergence.dom.spec.tsx`, `tests/formal-specs.spec.ts`, and `tests/turn-surfaces.spec.ts`.
+  - Verified full automated, formal & live release gate: **52 suites / 331 tests**, **39/39** architectural invariants, **0** comments, **4/4** strict TLA+ formal specs (`SurfaceTurnLifecycle`: **58,811** distinct states), **6/6** bundle budgets (`lib/index.js = 843.36 kB / 230.40 kB gzip`, `lib/client.js = 82.80 kB / 23.19 kB gzip`), `eval:check` (`31/31`, `64/64` components, `100%` routing), `check:host-api`, live `qa:visual` (**50/50** Dark & Light), live `qa:e2e` (**26/26**), and live DeepSeek Harness Web CDP frame-by-frame handoff verification (**5/5** Dark & Light scenarios: blackout reduced from `124–195 ms` to `0 ms`, `0` dual-mount frames).
+
+## [0.5.18] - 2026-12-14
+
+### Fixed
+- **Subagent Guard Misclassification on Forked, `rewind`, and `side` User Sessions (`src/host/render-tool.ts`, `docs/adr/ADR-0004-tool-channel-compiler-and-hydration.md`, `#29`, `#30`)**:
+  - Replaced bare `SessionHeader.parentSession` and `session.parentId` checks in `isSubagentCall()` with DeepSeek Harness's authoritative subagent signals (`session.header.origin === 'subagent'`, or positive safe-integer `session.header.delegationDepth` / `options.subagentDepth`), restoring `a2ui_render`, `a2ui_ask`, `A2UI_SYSTEM_GUIDANCE`, and `a2ui` skill availability in historical/modern forked main sessions, `rewind` sessions, and `side` conversations while keeping spawned, fork-backend, and cold-resumed subagents blocked.
+  - Exported `SessionOrigin = 'subagent' | 'side' | 'rewind'` and narrowed `ToolExec` to real DSH runtime fields (removing dead `parentSession`/`parentId`, fictional `session.origin`, and non-DSH `parentCallId`/`agent.isSubagent`/`agent.parent` checks), turning accidental `parentSession` reads into a compile-time `tsc` error and preventing false positives on main-session PTC nested calls (`exec.parent`).
+  - Updated `docs/adr/ADR-0004-tool-channel-compiler-and-hydration.md` to document the current subagent guard contract and added regression coverage across `tests/host.spec.ts`, `tests/p0-and-prompts.spec.ts`, `tests/skill-and-status-feedback.spec.ts`, `tests/review-v044-hardening.spec.ts`, and `tests/composition-audit-v048.spec.ts`.
+
+### Changed
+- **Dependency & CI Maintenance (`package.json`, `.github/workflows/`)**:
+  - Includes recent dependency updates since `v0.5.17`: `@a2ui/*` ecosystem group (`#24`, `#25`), `dompurify` (`#24`), `mermaid` `12.4.0` (`#26`), `@biomejs/biome` `2.6.9` (`#27`), `@types/node` `22.20.7` (`#28`), and `actions/cache` v6 (`#11`).
+  - Verified full automated, formal & live release gate: **52 suites / 326 tests**, **39/39** architectural invariants, **0** comments, **4/4** strict TLA+ formal specs, **6/6** bundle budgets (`lib/index.js = 843.36 kB / 230.40 kB gzip`, `lib/client.js = 81.27 kB / 22.69 kB gzip`), `eval:check` (`31/31`, `64/64` components, `100%` routing), `check:host-api`, and live DeepSeek Harness `0.2.2-rc.5` end-to-end verification on historical fork (`a2ui_render` + `a2ui_ask`) and spawned subagent isolation.
+
 ## [0.5.17] - 2026-12-04
 
 ### Fixed

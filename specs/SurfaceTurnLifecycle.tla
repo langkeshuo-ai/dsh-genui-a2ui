@@ -15,14 +15,18 @@ VARIABLES
   turnSuperseded,
   dockVisible,
   draftState,
-  draftEpoch
+  draftEpoch,
+  pendingAnswer,
+  toolViewSurfaces,
+  turnTailVisible
 
 vars ==
   <<turn, sessionEpoch, streamState, errorTripped, widgetErrorTripped, boundaryGen, surfacePlacement,
-    turnVisible, turnSuperseded, dockVisible, draftState, draftEpoch>>
+    turnVisible, turnSuperseded, dockVisible, draftState, draftEpoch,
+    pendingAnswer, toolViewSurfaces, turnTailVisible>>
 
 Turns == 1..MaxTurns
-StreamStates == {"idle", "streaming", "rejected", "closed"}
+StreamStates == {"idle", "streaming", "result_open", "rejected", "closed"}
 Placements == {"none", "answer", "dock", "deleted"}
 DraftStates == {"empty", "dirty", "saved"}
 
@@ -41,6 +45,9 @@ TypeOK ==
   /\ dockVisible \subseteq Surfaces
   /\ draftState \in [Surfaces -> DraftStates]
   /\ draftEpoch \in [Surfaces -> 0..2]
+  /\ pendingAnswer \subseteq Surfaces
+  /\ toolViewSurfaces \subseteq Surfaces
+  /\ turnTailVisible \subseteq Surfaces
 
 Init ==
   /\ turn = 0
@@ -55,6 +62,9 @@ Init ==
   /\ dockVisible = {}
   /\ draftState = [s \in Surfaces |-> "empty"]
   /\ draftEpoch = [s \in Surfaces |-> 0]
+  /\ pendingAnswer = {}
+  /\ toolViewSurfaces = {}
+  /\ turnTailVisible = {}
 
 StreamStart ==
   /\ turn < MaxTurns
@@ -62,13 +72,16 @@ StreamStart ==
   /\ streamState' = "streaming"
   /\ errorTripped' = FALSE
   /\ widgetErrorTripped' = [s \in Surfaces |-> FALSE]
+  /\ pendingAnswer' = {}
+  /\ toolViewSurfaces' = {}
+  /\ turnTailVisible' = {}
   /\ UNCHANGED <<turn, sessionEpoch, boundaryGen, surfacePlacement, turnVisible, turnSuperseded, dockVisible, draftState, draftEpoch>>
 
 StreamReject ==
   /\ streamState = "streaming"
   /\ streamState' = "rejected"
   /\ errorTripped' = TRUE
-  /\ UNCHANGED <<turn, sessionEpoch, widgetErrorTripped, boundaryGen, surfacePlacement, turnVisible, turnSuperseded, dockVisible, draftState, draftEpoch>>
+  /\ UNCHANGED <<turn, sessionEpoch, widgetErrorTripped, boundaryGen, surfacePlacement, turnVisible, turnSuperseded, dockVisible, draftState, draftEpoch, pendingAnswer, toolViewSurfaces, turnTailVisible>>
 
 StreamSelfHeal ==
   /\ streamState = "rejected"
@@ -77,40 +90,68 @@ StreamSelfHeal ==
   /\ errorTripped' = FALSE
   /\ widgetErrorTripped' = [s \in Surfaces |-> FALSE]
   /\ boundaryGen' = boundaryGen + 1
-  /\ UNCHANGED <<turn, sessionEpoch, surfacePlacement, turnVisible, turnSuperseded, dockVisible, draftState, draftEpoch>>
+  /\ UNCHANGED <<turn, sessionEpoch, surfacePlacement, turnVisible, turnSuperseded, dockVisible, draftState, draftEpoch, pendingAnswer, toolViewSurfaces, turnTailVisible>>
 
 StreamAbortToClosed ==
   /\ streamState = "rejected"
   /\ streamState' = "closed"
   /\ errorTripped' = FALSE
   /\ widgetErrorTripped' = [s \in Surfaces |-> FALSE]
-  /\ UNCHANGED <<turn, sessionEpoch, boundaryGen, surfacePlacement, turnVisible, turnSuperseded, dockVisible, draftState, draftEpoch>>
+  /\ UNCHANGED <<turn, sessionEpoch, boundaryGen, surfacePlacement, turnVisible, turnSuperseded, dockVisible, draftState, draftEpoch, pendingAnswer, toolViewSurfaces, turnTailVisible>>
 
-CommitAnswerTurn(targets) ==
+ToolSettleAnswer(targets) ==
   /\ turn < MaxTurns
-  /\ streamState = "streaming"
-  /\ LET nextT == turn + 1
-         answerVisible == { s \in targets : surfacePlacement[s] # "dock" }
-     IN /\ turn' = nextT
-        /\ streamState' = "closed"
+  /\ streamState \in {"streaming", "result_open"}
+  /\ LET answerSet == { s \in targets : surfacePlacement[s] # "dock" }
+         nextPending == pendingAnswer \cup answerSet
+     IN /\ answerSet # {}
+        /\ streamState' = "result_open"
         /\ errorTripped' = FALSE
         /\ widgetErrorTripped' = [s \in Surfaces |-> FALSE]
         /\ surfacePlacement' =
              [s \in Surfaces |->
-                IF s \in targets /\ surfacePlacement[s] # "dock"
+                IF s \in answerSet
                 THEN "answer"
                 ELSE surfacePlacement[s]]
-        /\ turnVisible' = [turnVisible EXCEPT ![nextT] = answerVisible]
+        /\ pendingAnswer' = nextPending
+        /\ toolViewSurfaces' = nextPending
+        /\ turnTailVisible' = {}
+        /\ UNCHANGED <<turn, sessionEpoch, boundaryGen, turnVisible, turnSuperseded, dockVisible, draftState, draftEpoch>>
+
+MoveAnswerToDock(targets) ==
+  /\ turn < MaxTurns
+  /\ streamState = "result_open"
+  /\ targets \cap pendingAnswer # {}
+  /\ surfacePlacement' =
+       [s \in Surfaces |-> IF s \in targets THEN "dock" ELSE surfacePlacement[s]]
+  /\ dockVisible' = dockVisible \cup targets
+  /\ pendingAnswer' = pendingAnswer \ targets
+  /\ toolViewSurfaces' = toolViewSurfaces \ targets
+  /\ UNCHANGED <<turn, sessionEpoch, streamState, errorTripped, widgetErrorTripped, boundaryGen, turnVisible, turnSuperseded, draftState, draftEpoch, turnTailVisible>>
+
+CloseAnswerTurn ==
+  /\ turn < MaxTurns
+  /\ streamState = "result_open"
+  /\ LET nextT == turn + 1
+     IN /\ turn' = nextT
+        /\ streamState' = "closed"
+        /\ errorTripped' = FALSE
+        /\ widgetErrorTripped' = [s \in Surfaces |-> FALSE]
+        /\ turnVisible' = [turnVisible EXCEPT ![nextT] = pendingAnswer]
         /\ turnSuperseded' =
              [t \in Turns |->
                 IF t < nextT
-                THEN turnSuperseded[t] \cup (turnVisible[t] \cap targets)
+                THEN turnSuperseded[t] \cup (turnVisible[t] \cap pendingAnswer)
                 ELSE turnSuperseded[t]]
-        /\ UNCHANGED <<sessionEpoch, boundaryGen, dockVisible, draftState, draftEpoch>>
+        /\ pendingAnswer' = {}
+        /\ toolViewSurfaces' = {}
+        /\ turnTailVisible' = pendingAnswer
+        /\ UNCHANGED <<sessionEpoch, boundaryGen, surfacePlacement, dockVisible, draftState, draftEpoch>>
 
 CommitDockTurn(targets) ==
   /\ turn < MaxTurns
-  /\ streamState = "streaming"
+  /\ streamState \in {"streaming", "result_open"}
+  /\ pendingAnswer \ targets = {}
   /\ LET nextT == turn + 1
      IN /\ turn' = nextT
         /\ streamState' = "closed"
@@ -125,6 +166,9 @@ CommitDockTurn(targets) ==
                 IF t < nextT
                 THEN turnSuperseded[t] \cup (turnVisible[t] \cap targets)
                 ELSE turnSuperseded[t]]
+        /\ pendingAnswer' = {}
+        /\ toolViewSurfaces' = {}
+        /\ turnTailVisible' = {}
         /\ UNCHANGED <<sessionEpoch, boundaryGen, draftState, draftEpoch>>
 
 WidgetRenderFail(s) ==
@@ -132,12 +176,15 @@ WidgetRenderFail(s) ==
   /\ surfacePlacement[s] \in {"answer", "dock"}
   /\ ~widgetErrorTripped[s]
   /\ widgetErrorTripped' = [widgetErrorTripped EXCEPT ![s] = TRUE]
-  /\ UNCHANGED <<turn, sessionEpoch, streamState, errorTripped, boundaryGen, surfacePlacement, turnVisible, turnSuperseded, dockVisible, draftState, draftEpoch>>
+  /\ UNCHANGED <<turn, sessionEpoch, streamState, errorTripped, boundaryGen, surfacePlacement, turnVisible, turnSuperseded, dockVisible, draftState, draftEpoch, pendingAnswer, toolViewSurfaces, turnTailVisible>>
 
 DeleteSurface(s) ==
   /\ surfacePlacement[s] \in {"answer", "dock"}
   /\ surfacePlacement' = [surfacePlacement EXCEPT ![s] = "deleted"]
   /\ dockVisible' = dockVisible \ {s}
+  /\ pendingAnswer' = pendingAnswer \ {s}
+  /\ toolViewSurfaces' = toolViewSurfaces \ {s}
+  /\ turnTailVisible' = turnTailVisible \ {s}
   /\ draftState' = [draftState EXCEPT ![s] = "empty"]
   /\ draftEpoch' = [draftEpoch EXCEPT ![s] = 0]
   /\ widgetErrorTripped' = [widgetErrorTripped EXCEPT ![s] = FALSE]
@@ -148,12 +195,12 @@ EditDraft(s) ==
   /\ draftState[s] # "dirty"
   /\ draftState' = [draftState EXCEPT ![s] = "dirty"]
   /\ draftEpoch' = [draftEpoch EXCEPT ![s] = sessionEpoch]
-  /\ UNCHANGED <<turn, sessionEpoch, streamState, errorTripped, widgetErrorTripped, boundaryGen, surfacePlacement, turnVisible, turnSuperseded, dockVisible>>
+  /\ UNCHANGED <<turn, sessionEpoch, streamState, errorTripped, widgetErrorTripped, boundaryGen, surfacePlacement, turnVisible, turnSuperseded, dockVisible, pendingAnswer, toolViewSurfaces, turnTailVisible>>
 
 FlushDraft(s) ==
   /\ draftState[s] = "dirty"
   /\ draftState' = [draftState EXCEPT ![s] = "saved"]
-  /\ UNCHANGED <<turn, sessionEpoch, streamState, errorTripped, widgetErrorTripped, boundaryGen, surfacePlacement, turnVisible, turnSuperseded, dockVisible, draftEpoch>>
+  /\ UNCHANGED <<turn, sessionEpoch, streamState, errorTripped, widgetErrorTripped, boundaryGen, surfacePlacement, turnVisible, turnSuperseded, dockVisible, draftEpoch, pendingAnswer, toolViewSurfaces, turnTailVisible>>
 
 SwitchSession(nextStream) ==
   /\ sessionEpoch < 2
@@ -163,8 +210,9 @@ SwitchSession(nextStream) ==
   /\ sessionEpoch' = sessionEpoch + 1
   /\ streamState' = nextStream
   /\ errorTripped' = FALSE
+  /\ turnTailVisible' = {}
   /\ draftState' = [s \in Surfaces |-> IF draftState[s] = "dirty" THEN "saved" ELSE draftState[s]]
-  /\ UNCHANGED <<turn, widgetErrorTripped, boundaryGen, surfacePlacement, turnVisible, turnSuperseded, dockVisible, draftEpoch>>
+  /\ UNCHANGED <<turn, widgetErrorTripped, boundaryGen, surfacePlacement, turnVisible, turnSuperseded, dockVisible, draftEpoch, pendingAnswer, toolViewSurfaces>>
 
 StutterAtEnd ==
   /\ turn = MaxTurns
@@ -176,7 +224,9 @@ Next ==
   \/ StreamReject
   \/ StreamSelfHeal
   \/ StreamAbortToClosed
-  \/ \E targets \in NonEmptySurfaceSubsets : CommitAnswerTurn(targets)
+  \/ \E targets \in NonEmptySurfaceSubsets : ToolSettleAnswer(targets)
+  \/ \E targets \in NonEmptySurfaceSubsets : MoveAnswerToDock(targets)
+  \/ CloseAnswerTurn
   \/ \E targets \in NonEmptySurfaceSubsets : CommitDockTurn(targets)
   \/ \E s \in Surfaces : WidgetRenderFail(s)
   \/ \E s \in Surfaces : DeleteSurface(s)
@@ -217,6 +267,13 @@ DeletedHasNoDraft ==
 
 NoCrossSessionDirtyDraft ==
   \A s \in Surfaces : draftState[s] = "dirty" => draftEpoch[s] = sessionEpoch
+
+NoDualAnswerMount ==
+  /\ (streamState = "result_open" => turnTailVisible = {})
+  /\ (toolViewSurfaces \cap turnTailVisible = {})
+
+NoAnswerBlackoutGap ==
+  (streamState = "result_open" /\ pendingAnswer # {}) => pendingAnswer \subseteq toolViewSurfaces
 
 DirtyDraftEventuallyFlushesOrClears ==
   \A s \in Surfaces : [](draftState[s] = "dirty" => <>(draftState[s] # "dirty"))

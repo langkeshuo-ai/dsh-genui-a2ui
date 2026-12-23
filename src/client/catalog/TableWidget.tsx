@@ -18,6 +18,7 @@ import {
   type CSSProperties,
   Fragment,
   memo,
+  useContext,
   useDeferredValue,
   useMemo,
   useRef,
@@ -31,6 +32,7 @@ import { DshButton, DshInput, DshSearchIcon, DshTag, type TagTone } from '../ui/
 import css from './Catalog.module.css'
 import { buildSparklineGeometry } from './stat-file-helpers.ts'
 import {
+  type BarColumnScale,
   compareFormattedNumericCells,
   compareTableAlphanumericCells,
   computeNextCrossFilterValue,
@@ -45,11 +47,13 @@ import {
   isEmptyTableCell,
   normalizeCrossFilterTokens,
   normalizeTableRows,
+  parseBarScalarWithUnit,
   parseNumericScalarForBar,
   parseSparklineCellPoints,
+  resolveBarColumnScale,
   resolveTableBadgeTone,
 } from './v4-helpers.ts'
-import { copyTextToClipboard, weightStyle } from './widget-helpers.tsx'
+import { copyTextToClipboard, SurfaceReadOnlyContext, weightStyle } from './widget-helpers.tsx'
 
 type RowRecord = Record<string, unknown>
 
@@ -129,7 +133,7 @@ function formatCellValue(value: unknown, msg: RuntimeUiMessages): string {
 function renderFormattedTableCell(
   value: unknown,
   format: TableColumnFormat | undefined,
-  colMax: number,
+  colScale: BarColumnScale,
   msg: RuntimeUiMessages,
   lowerIsBetter?: boolean,
 ) {
@@ -174,9 +178,10 @@ function renderFormattedTableCell(
   }
   if (format === 'bar') {
     const text = formatCellValue(value, msg)
-    const num = parseNumericScalarForBar(value)
-    if (num === null) return text
-    const pct = Math.max(0, Math.min(100, colMax > 0 ? (Math.max(0, num) / colMax) * 100 : 0))
+    if (colScale.max <= 0 || colScale.family === 'mixed') return text
+    const parsed = parseBarScalarWithUnit(value, colScale.family)
+    if (parsed === null) return text
+    const pct = Math.max(0, Math.min(100, (Math.max(0, parsed.value) / colScale.max) * 100))
     return (
       <span className={css.tableBarCell}>
         <span className={css.tableBarTrack} aria-hidden="true">
@@ -279,6 +284,7 @@ export const TableWidget = memo(function TableWidget({
   weight,
 }: TableWidgetProps) {
   const msg = useRuntimeMessages()
+  const readOnly = useContext(SurfaceReadOnlyContext)
   const normalizedData = useMemo(() => normalizeTableRows(rawRows), [rawRows])
   const activeCrossFilterTokens = useMemo(
     () => normalizeCrossFilterTokens(filterValue),
@@ -372,31 +378,16 @@ export const TableWidget = memo(function TableWidget({
     [inferredCols, normalizedData],
   )
 
-  const barMaxByCol = useMemo(() => {
-    const map = new Map<string, number>()
+  const barScaleByCol = useMemo(() => {
+    const map = new Map<string, BarColumnScale>()
     for (const col of inferredCols) {
       if (col.format !== 'bar') continue
-      if (typeof col.max === 'number' && Number.isFinite(col.max) && col.max > 0) {
-        map.set(col.key, col.max)
-        continue
-      }
-      let maxFound = 0
-      let nonEmptyCount = 0
-      let allPercent = true
-      for (const r of normalizedData) {
-        const rawCell = getOwnProp(r, col.key)
-        const n = parseNumericScalarForBar(rawCell)
-        if (n !== null) {
-          nonEmptyCount += 1
-          if (n > maxFound) maxFound = n
-          if (typeof rawCell !== 'string' || !rawCell.trim().endsWith('%')) {
-            allPercent = false
-          }
-        }
-      }
       map.set(
         col.key,
-        nonEmptyCount > 0 && allPercent && maxFound <= 100 ? 100 : maxFound > 0 ? maxFound : 100,
+        resolveBarColumnScale(
+          normalizedData.map((r) => getOwnProp(r, col.key)),
+          col.max,
+        ),
       )
     }
     return map
@@ -426,7 +417,7 @@ export const TableWidget = memo(function TableWidget({
               return formatted.includes('\n') || estimateTableVisualUnits(formatted) > 14
             })
           const align = col.align ?? (isNumeric ? 'right' : 'left')
-          const colMax = barMaxByCol.get(col.key) ?? 100
+          const colScale = barScaleByCol.get(col.key) ?? { max: 100, family: 'plain' as const }
           return columnHelper.accessor(
             (row) => {
               const v = getOwnProp(row, col.key)
@@ -443,7 +434,7 @@ export const TableWidget = memo(function TableWidget({
                 renderFormattedTableCell(
                   getOwnProp(info.row.original, col.key),
                   col.format,
-                  colMax,
+                  colScale,
                   msg,
                   col.lowerIsBetter,
                 ),
@@ -451,7 +442,7 @@ export const TableWidget = memo(function TableWidget({
           )
         }),
       ),
-    [inferredCols, numericKeySet, normalizedData, msg, barMaxByCol],
+    [inferredCols, numericKeySet, normalizedData, msg, barScaleByCol],
   )
 
   const table = useTable({
@@ -639,7 +630,9 @@ export const TableWidget = memo(function TableWidget({
                 <DshInput
                   icon={SEARCH_ICON_14}
                   value={searchInput}
+                  disabled={readOnly}
                   onChange={(e) => {
+                    if (readOnly) return
                     setSearchInput(e.target.value)
                     table.setPageIndex(0)
                   }}
@@ -710,7 +703,7 @@ export const TableWidget = memo(function TableWidget({
                 ) : null}
                 {hg.headers.map((header, hIdx) => {
                   const meta = header.column.columnDef.meta
-                  const canSort = header.column.getCanSort()
+                  const canSort = !readOnly && header.column.getCanSort()
                   const sorted = header.column.getIsSorted()
                   const isSticky = stickyFirstColumn && hIdx === 0
                   return (

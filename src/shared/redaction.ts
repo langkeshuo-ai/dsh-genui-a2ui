@@ -476,16 +476,25 @@ export function isKvValueField(field: string): boolean {
   return field === 'value' || field === 'val' || field === 'v'
 }
 
+function isKvEntrySensitive(rec: Record<string, unknown>): boolean {
+  if (rec.sensitive === true || rec.masked === true) return true
+  const k = extractKvEntryKey(rec)
+  return k !== '' && isSecretKey(k)
+}
+
 export function collectKvSecretsForDataModelUpdate(
   dmPath: string,
   dmValue: unknown,
   kvPointers: ReadonlySet<string>,
   outObscured: Set<string>,
+  outExact?: Set<string>,
+  outSubstrings?: Set<string>,
+  includeDynamicArrayPointers = false,
 ): void {
   const normDm = normalizePointerPath(dmPath)
   const dmSegs = normDm === '/' ? [] : normDm.slice(1).split('/')
-  const scratchExact = new Set<string>()
-  const scratchSub = new Set<string>()
+  const targetExact = outExact ?? new Set<string>()
+  const targetSub = outSubstrings ?? new Set<string>()
   for (const rawKv of kvPointers) {
     const normKv = normalizePointerPath(rawKv)
     const kvSegs = normKv === '/' ? [] : normKv.slice(1).split('/')
@@ -508,13 +517,21 @@ export function collectKvSecretsForDataModelUpdate(
         hits,
       )
       for (const hit of hits) {
-        collectKvSecretsFromValue(hit.value, hit.path, outObscured, scratchExact, scratchSub)
+        collectKvSecretsFromValue(
+          hit.value,
+          hit.path,
+          outObscured,
+          targetExact,
+          targetSub,
+          includeDynamicArrayPointers,
+        )
       }
     } else {
       const relParts = dmSegs.slice(kvSegs.length)
       const firstSeg = relParts[0]?.replace(/~1/g, '/').replace(/~0/g, '~') ?? ''
       if (firstSeg !== '' && isSecretKey(firstSeg)) {
         outObscured.add(normDm)
+        recordSecretPrimitive(dmValue, targetExact, targetSub, true)
       } else if (
         typeof dmValue === 'object' &&
         dmValue !== null &&
@@ -522,10 +539,12 @@ export function collectKvSecretsForDataModelUpdate(
         relParts.length === 1
       ) {
         const rec = dmValue as Record<string, unknown>
-        const k = extractKvEntryKey(rec)
-        if (k !== '' && isSecretKey(k)) {
+        if (isKvEntrySensitive(rec)) {
           for (const vf of KV_ENTRY_VALUE_FIELDS) {
-            outObscured.add(`${normDm}/${vf}`)
+            if (includeDynamicArrayPointers) {
+              outObscured.add(`${normDm}/${vf}`)
+            }
+            recordSecretPrimitive(rec[vf], targetExact, targetSub, true)
           }
         }
       }
@@ -611,6 +630,7 @@ export function collectKvSecretsFromValue(
   outPointers: Set<string>,
   outExact: Set<string>,
   outSubstrings: Set<string>,
+  includeDynamicArrayPointers = false,
 ): void {
   const base = normalizePointerPath(basePointer)
   if (Array.isArray(node)) {
@@ -618,10 +638,11 @@ export function collectKvSecretsFromValue(
       const entry = node[i]
       if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) continue
       const rec = entry as Record<string, unknown>
-      const k = extractKvEntryKey(rec)
-      if (k !== '' && isSecretKey(k)) {
+      if (isKvEntrySensitive(rec)) {
         for (const vf of KV_ENTRY_VALUE_FIELDS) {
-          outPointers.add(base === '/' ? `/${i}/${vf}` : `${base}/${i}/${vf}`)
+          if (includeDynamicArrayPointers) {
+            outPointers.add(base === '/' ? `/${i}/${vf}` : `${base}/${i}/${vf}`)
+          }
           recordSecretPrimitive(rec[vf], outExact, outSubstrings, true)
         }
       }
@@ -669,8 +690,7 @@ export function collectSecretsFromNode(
     }
     if (typeof node === 'object') {
       const rec = node as Record<string, unknown>
-      const kvEntryKey = !isSurfaceRoot ? extractKvEntryKey(rec) : ''
-      const isKvSecret = kvEntryKey !== '' && isSecretKey(kvEntryKey)
+      const isKvSecret = !isSurfaceRoot && isKvEntrySensitive(rec)
       for (const [k, v] of Object.entries(rec)) {
         const childSecret =
           withinSecret || (!isSurfaceRoot && (isSecretKey(k) || (isKvSecret && isKvValueField(k))))
@@ -758,8 +778,7 @@ export function sanitizeStructuredObject(
     }
     if (typeof node === 'object' && node !== null) {
       const rec = node as Record<string, unknown>
-      const kvEntryKey = !isSurfaceRootLevel ? extractKvEntryKey(rec) : ''
-      const isKvSecretEntry = kvEntryKey !== '' && isSecretKey(kvEntryKey)
+      const isKvSecretEntry = !isSurfaceRootLevel && isKvEntrySensitive(rec)
       const out: Record<string, unknown> = {}
       let count = 0
       for (const [k, v] of Object.entries(rec)) {

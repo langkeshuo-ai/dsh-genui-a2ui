@@ -98,7 +98,7 @@ import { A2uiTierControl } from '../src/client/shell/TierControl.tsx'
 import { A2uiToolView } from '../src/client/shell/ToolView.tsx'
 import { A2uiTurnTailView } from '../src/client/shell/TurnTailView.tsx'
 import { collectObscuredPointersFromMessages, PendingAskRegistry } from '../src/host/ask-tool.ts'
-import { isSubagentCall } from '../src/host/render-tool.ts'
+import { isSubagentCall, type ToolExec } from '../src/host/render-tool.ts'
 import { evaluateCalcExpression } from '../src/shared/calc-engine.ts'
 import { CHART_KINDS } from '../src/shared/catalog-schema.ts'
 import { isSecretKey, safeStringifyJson, sanitizeInlineUrlText } from '../src/shared/constants.ts'
@@ -653,9 +653,16 @@ describe('v0.4.4 Comprehensive Review Hardening (CLS-1..CLS-8)', () => {
     expect(runtimeJs).not.toContain('litServerRoot')
     expect(echartsJs).not.toContain('kanbanPriorityHigh')
 
-    expect(isSubagentCall({ parentCallId: null as unknown as undefined })).toBe(false)
-    expect(isSubagentCall({ parentCallId: '' })).toBe(false)
-    expect(isSubagentCall({ parentCallId: 'parent-1' })).toBe(true)
+    expect(
+      isSubagentCall({ agent: { session: { id: 'sess-main', header: { id: 'sess-main' } } } }),
+    ).toBe(false)
+    expect(isSubagentCall({ agent: { session: { header: { delegationDepth: 0 } } } })).toBe(false)
+    expect(
+      isSubagentCall({
+        agent: { session: { id: 'sess-sub', header: { origin: 'subagent', delegationDepth: 1 } } },
+      }),
+    ).toBe(true)
+    expect(isSubagentCall({ parentCallId: 'parent-1' } as unknown as ToolExec)).toBe(false)
 
     try {
       setUiLocaleOverride('en')

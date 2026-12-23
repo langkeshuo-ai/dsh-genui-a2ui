@@ -513,11 +513,22 @@ export function buildComparisonChartOption(
 
   if (props.kind === 'bullet') {
     const localeMsg = msg
-    const valField =
-      typeof props.yField === 'string' && props.yField !== '' ? props.yField : primaryY
+    const explicitYField =
+      typeof props.yField === 'string' && props.yField !== '' ? props.yField : undefined
+    const fallbackActualKey =
+      primaryY !== 'target' && primaryY !== 'goal' && primaryY !== 'max' ? primaryY : undefined
     const parsedRows = rows.map((r, idx) => {
       const label = sanitizeChartLabel(r[xKey] ?? r.label ?? r.name ?? `#${idx + 1}`)
-      const actual = toNumber(r[valField] ?? r.actual ?? r.value ?? 0)
+      const rawActual =
+        explicitYField !== undefined
+          ? r[explicitYField]
+          : (r.actual ??
+            r.value ??
+            r.current ??
+            r.score ??
+            (fallbackActualKey !== undefined ? r[fallbackActualKey] : undefined) ??
+            0)
+      const actual = toNumber(rawActual)
       const hasTarget = r.target !== undefined && r.target !== null
       const target = hasTarget ? toNumber(r.target) : undefined
       const rawRanges = Array.isArray(r.ranges)
@@ -538,7 +549,12 @@ export function buildComparisonChartOption(
         rawRanges.length >= 2
           ? rawRanges[rawRanges.length - 2]!
           : Number((rHigh * 0.85).toPrecision(6))
-      const rLow = rawRanges.length >= 3 ? rawRanges[0]! : Number((rHigh * 0.6).toPrecision(6))
+      const rLow =
+        rawRanges.length >= 3
+          ? rawRanges[0]!
+          : rawRanges.length === 2
+            ? Number((rMid * 0.5).toPrecision(6))
+            : Number((rHigh * 0.6).toPrecision(6))
       return { label, actual, target, rLow, rMid, rHigh, hasScaleHint }
     })
     const categories = parsedRows.map((p) => p.label)

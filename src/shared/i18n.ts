@@ -13,6 +13,8 @@ export interface HostUiMessages {
   readonly tierCommandDesc: string
   readonly enabledStatus: string
   readonly disabledStatus: string
+  readonly statusEnabled: string
+  readonly statusDisabled: string
   readonly invalidTierArg: (arg: string) => string
   readonly answerCommandDesc: string
   readonly missingPayload: string
@@ -27,6 +29,8 @@ export const HOST_MESSAGES: Record<UiLocale, HostUiMessages> = {
     tierCommandDesc: '开关或查看 A2UI 生成式界面状态（on / off / status，不传参直接切换）',
     enabledStatus: 'A2UI 生成式界面已开启',
     disabledStatus: 'A2UI 生成式界面已关闭',
+    statusEnabled: '当前状态：A2UI 生成式界面已开启',
+    statusDisabled: '当前状态：A2UI 生成式界面已关闭',
     invalidTierArg: (arg) => `无效参数 "${arg}"，可选值：on | off | status（或不传参直接切换）`,
     answerCommandDesc: '提交正在等待输入的 A2UI 交互表单（内部桥接命令）',
     missingPayload: '缺少回传数据',
@@ -40,6 +44,8 @@ export const HOST_MESSAGES: Record<UiLocale, HostUiMessages> = {
       'Toggle or check A2UI generative UI status (on / off / status, or omit args to toggle)',
     enabledStatus: 'A2UI generative UI enabled',
     disabledStatus: 'A2UI generative UI disabled',
+    statusEnabled: 'Status: A2UI generative UI enabled',
+    statusDisabled: 'Status: A2UI generative UI disabled',
     invalidTierArg: (arg) =>
       `Invalid argument "${arg}". Expected: on | off | status (or omit to toggle)`,
     answerCommandDesc: 'Submit a pending A2UI interactive prompt (internal bridge command)',

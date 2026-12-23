@@ -13,7 +13,7 @@ import {
   useStreamingChunkState,
 } from './LazySurfaceGroupView.tsx'
 import { removeSurfaceDraftsBySurface } from '../persistence.ts'
-import css from '../SurfaceView.module.css'
+import css from './ShellSurface.module.css'
 import { useDarkTheme } from '../theme.ts'
 import type { ChatExternalStore, ToolViewOwnerProps } from './ToolView.tsx'
 import {

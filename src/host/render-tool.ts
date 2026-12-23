@@ -15,17 +15,20 @@ export interface RenderValue {
   readonly messages: AgentToRendererMessage[]
 }
 
+export type SessionOrigin = 'subagent' | 'side' | 'rewind'
+
 export interface ToolExec {
   readonly callId?: string
-  readonly parentCallId?: string
   readonly signal?: AbortSignal
   readonly agent?: {
-    readonly isSubagent?: boolean
-    readonly parent?: unknown
+    readonly options?: { readonly subagentDepth?: number }
     readonly session?: {
-      readonly id?: unknown
-      readonly parentId?: unknown
-      readonly header?: { readonly id?: unknown; readonly parentSession?: unknown }
+      readonly id?: string | number
+      readonly header?: {
+        readonly id?: string | number
+        readonly origin?: SessionOrigin
+        readonly delegationDepth?: number
+      }
     }
   }
 }
@@ -153,17 +156,15 @@ export function sessionIdOf(exec: ToolExec | undefined): string {
   )
 }
 
+function isPositiveSafeInteger(raw: unknown): boolean {
+  return typeof raw === 'number' && Number.isSafeInteger(raw) && raw > 0
+}
+
 export function isSubagentCall(exec: ToolExec | undefined): boolean {
   if (!exec) return false
-  if (typeof exec.parentCallId === 'string') {
-    if (exec.parentCallId.trim() !== '') return true
-  } else if (exec.parentCallId !== undefined && exec.parentCallId !== null) {
-    return true
-  }
-  if (exec.agent?.isSubagent === true) return true
-  if (exec.agent?.parent !== undefined && exec.agent?.parent !== null) return true
-  if (nonEmptyId(exec.agent?.session?.parentId) !== undefined) return true
-  if (nonEmptyId(exec.agent?.session?.header?.parentSession) !== undefined) return true
+  if (exec.agent?.session?.header?.origin === 'subagent') return true
+  if (isPositiveSafeInteger(exec.agent?.session?.header?.delegationDepth)) return true
+  if (isPositiveSafeInteger(exec.agent?.options?.subagentDepth)) return true
   return false
 }
 

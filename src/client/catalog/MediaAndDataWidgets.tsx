@@ -34,6 +34,7 @@ import {
   isSafeImageUrl,
   isWritableProp,
   ModalTriggerContext,
+  SurfaceChartHandoffContext,
   SurfaceReadOnlyContext,
   useSurfaceActionRunner,
   weightStyle,
@@ -471,6 +472,16 @@ export const DshChartImpl = defineComponent<{
   weight?: number
 }>(ChartApi, function DshChart({ props, context }) {
   const readOnly = useContext(SurfaceReadOnlyContext)
+  const handoff = useContext(SurfaceChartHandoffContext)
+  const surfaceId = context?.dataContext?.surface?.id ?? ''
+  const componentId = context?.componentModel?.id ?? ''
+  const dataPath = context?.dataContext?.path ?? ''
+  const pathSuffix = dataPath !== '' && dataPath !== '/' ? `\0${dataPath}` : ''
+  const handoffKey =
+    handoff !== null && surfaceId !== '' && componentId !== ''
+      ? `${handoff.sessionId}\0${surfaceId}\0${componentId}${pathSuffix}`
+      : undefined
+  const handoffRole = handoff !== null && handoffKey !== undefined ? handoff.role : undefined
   const runAction = useSurfaceActionRunner(context, props.action)
   const canCrossFilter = !readOnly && isWritableProp(context, 'selected', props.setSelected)
   const parseOptionalNum = (raw: unknown): number | undefined =>
@@ -516,6 +527,8 @@ export const DshChartImpl = defineComponent<{
           : undefined
       }
       bins={props.bins}
+      handoffKey={handoffKey}
+      handoffRole={handoffRole}
       action={readOnly ? undefined : runAction}
       weight={props.weight}
     />

@@ -1,4 +1,4 @@
-import { act, type ReactElement, useRef, useState } from 'react'
+import { act, Profiler, type ReactElement, useMemo, useRef, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DSH_REACT_COMPONENTS } from '../src/client/catalog/BasicWidgets.tsx'
@@ -7,7 +7,11 @@ import { resolveDshHostElement } from '../src/client/catalog/widget-helpers.tsx'
 import { DshTextFieldView } from '../src/client/catalog/widgets/FormFields.tsx'
 import { DshSelectView } from '../src/client/catalog/widgets/SelectControls.tsx'
 import { loadRuntimeChunk, loadStreamingChunk } from '../src/client/chunk-loader.ts'
-import { useEChartsMount } from '../src/client/dom-hooks.ts'
+import {
+  MAX_CHART_HANDOFF_ENTRIES,
+  resetChartHandoffRegistryForTests,
+  useEChartsMount,
+} from '../src/client/dom-hooks.ts'
 import { isSafeStaticSvgImage } from '../src/client/mermaid-safe.ts'
 import {
   computeMessagesFingerprint,
@@ -15,10 +19,15 @@ import {
   resetPersistenceForTests,
   saveSurfaceDraft,
 } from '../src/client/persistence.ts'
-import { SurfaceGroupView } from '../src/client/runtime/SurfaceView.tsx'
+import { SurfaceGroupView, SurfaceSessionStore } from '../src/client/runtime/SurfaceView.tsx'
+import { StreamingExpressSession } from '../src/client/runtime/streaming.ts'
 import { A2uiAskDockView } from '../src/client/shell/AskToolView.tsx'
-import { A2uiToolView } from '../src/client/shell/ToolView.tsx'
-import type { ChatTargetSnapshot } from '../src/client/shell/turn-surfaces.ts'
+import { A2uiToolView, type ChatExternalStore } from '../src/client/shell/ToolView.tsx'
+import { A2uiTurnTailView } from '../src/client/shell/TurnTailView.tsx'
+import {
+  A2UI_SURFACE_NODE_KIND,
+  type ChatTargetSnapshot,
+} from '../src/client/shell/turn-surfaces.ts'
 import { DshModal } from '../src/client/ui/primitives.tsx'
 import { SurfaceSessions } from '../src/host/generator.ts'
 
@@ -69,6 +78,7 @@ afterEach(() => {
   }
   document.body.innerHTML = ''
   resetPersistenceForTests()
+  resetChartHandoffRegistryForTests()
 })
 
 describe('Real Interactive DOM Convergence Tests (happy-dom + React 18)', () => {
@@ -684,5 +694,748 @@ describe('Real Interactive DOM Convergence Tests (happy-dom + React 18)', () => 
     } finally {
       setItemSpy.mockRestore()
     }
+  })
+
+  it('keeps placement="answer" charts mounted across tool/result until turn/end, handles same-turn supersede, and skips historical re-renders', async () => {
+    await Promise.all([loadRuntimeChunk(), loadStreamingChunk()])
+    const sessions = new SurfaceSessions()
+    const ui1 = [
+      'surface("dash")',
+      '$/rows = [{"k":"A","v":10},{"k":"B","v":20}]',
+      'root = Card(Column([Text("Metrics"), Chart("bar", $/rows, xField="k", yField="v")]))',
+    ].join('\n')
+    const ui2 = [
+      'surface("dash", update=true)',
+      '$/rows = [{"k":"A","v":15},{"k":"B","v":30}]',
+    ].join('\n')
+    const messages1 = sessions.compile('sess-answer-handoff', ui1)
+    const messages2 = sessions.compile('sess-answer-handoff', ui2)
+
+    const listeners = new Set<() => void>()
+    let snapshot: ChatTargetSnapshot = {
+      nodes: new Map([
+        [
+          'call-1',
+          {
+            kind: 'tool-call',
+            id: 'call-1',
+            anchorSeq: 10,
+            location: { turn: { turn: 1, status: 'open' } },
+            data: { root: { callId: 'call-1', name: 'a2ui_render', phase: 'start' } },
+          },
+        ],
+      ]),
+    }
+    const chatStore: ChatExternalStore & { set: (next: ChatTargetSnapshot) => void } = {
+      subscribe: (listener) => {
+        listeners.add(listener)
+        return () => {
+          listeners.delete(listener)
+        }
+      },
+      getSnapshot: () => snapshot,
+      set: (next) => {
+        snapshot = next
+        act(() => {
+          for (const listener of listeners) listener()
+        })
+      },
+    }
+
+    const args1 = {
+      text: (k: string) =>
+        k === 'ui' ? ui1 : k === 'title' ? 'Metrics' : k === 'placement' ? 'answer' : undefined,
+    }
+    const meta1 = {
+      kind: 'dsh-a2ui',
+      version: 1,
+      title: 'Metrics',
+      placement: 'answer',
+      surfaceIds: ['dash'],
+      messages: messages1,
+    }
+
+    let toolRenders = 0
+    const onToolRender = () => {
+      toolRenders += 1
+    }
+
+    const mounted = mount(
+      <div>
+        <Profiler id="tool-1" onRender={onToolRender}>
+          <A2uiToolView
+            callId="call-1"
+            toolName="a2ui_render"
+            phase="start"
+            sessionId="sess-answer-handoff"
+            chatStore={chatStore}
+            block={{ callId: 'call-1', args: args1 }}
+          />
+        </Profiler>
+        <A2uiTurnTailView
+          turn={{ turn: 1 }}
+          seq={10}
+          sessionId="sess-answer-handoff"
+          chatStore={chatStore}
+        />
+      </div>,
+    )
+
+    expect(
+      mounted.container.querySelector('[data-tool="a2ui_render"]')?.getAttribute('data-state'),
+    ).toBe('streaming')
+    expect(mounted.container.querySelectorAll('[data-a2ui-chart="bar"]')).toHaveLength(1)
+    expect(mounted.container.querySelector('[data-a2ui-turn-tail]')).toBeNull()
+
+    chatStore.set({
+      nodes: new Map([
+        [
+          'call-1',
+          {
+            kind: 'tool-call',
+            id: 'call-1',
+            anchorSeq: 10,
+            location: { turn: { turn: 1, status: 'open' } },
+            data: { root: { callId: 'call-1', name: 'a2ui_render', phase: 'result' } },
+          },
+        ],
+        [
+          'a2ui:call-1',
+          {
+            kind: A2UI_SURFACE_NODE_KIND,
+            id: 'call-1',
+            anchorSeq: 11,
+            location: { turn: { turn: 1, status: 'open' } },
+            data: {
+              callId: 'call-1',
+              turn: 1,
+              seq: 11,
+              title: 'Metrics',
+              placement: 'answer',
+              surfaceIds: ['dash'],
+              messages: messages1,
+            },
+          },
+        ],
+      ]),
+    })
+
+    mounted.rerender(
+      <div>
+        <Profiler id="tool-1" onRender={onToolRender}>
+          <A2uiToolView
+            callId="call-1"
+            toolName="a2ui_render"
+            phase="result"
+            sessionId="sess-answer-handoff"
+            chatStore={chatStore}
+            block={{ callId: 'call-1', args: args1, isError: false, meta: meta1 }}
+          />
+        </Profiler>
+        <A2uiTurnTailView
+          turn={{ turn: 1 }}
+          seq={10}
+          sessionId="sess-answer-handoff"
+          chatStore={chatStore}
+        />
+      </div>,
+    )
+
+    const toolElResultOpen = mounted.container.querySelector('[data-tool="a2ui_render"]')
+    expect(toolElResultOpen?.getAttribute('data-state')).toBe('live-settled')
+    expect(toolElResultOpen?.querySelector('[data-a2ui-chart="bar"]')).not.toBeNull()
+    expect(mounted.container.querySelector('[data-a2ui-turn-tail]')).toBeNull()
+    expect(mounted.container.querySelectorAll('[data-a2ui-chart="bar"]')).toHaveLength(1)
+
+    const closedTurn1Nodes: Array<
+      readonly [
+        string,
+        {
+          readonly kind: string
+          readonly id?: string
+          readonly anchorSeq: number
+          readonly location?: {
+            readonly turn?: { readonly turn?: number; readonly status?: string }
+          }
+          readonly data: unknown
+        },
+      ]
+    > = [
+      [
+        'call-1',
+        {
+          kind: 'tool-call',
+          id: 'call-1',
+          anchorSeq: 10,
+          location: { turn: { turn: 1, status: 'closed' } },
+          data: { root: { callId: 'call-1', name: 'a2ui_render', phase: 'result' } },
+        },
+      ],
+      [
+        'a2ui:call-1',
+        {
+          kind: A2UI_SURFACE_NODE_KIND,
+          id: 'call-1',
+          anchorSeq: 11,
+          location: { turn: { turn: 1, status: 'closed' } },
+          data: {
+            callId: 'call-1',
+            turn: 1,
+            seq: 11,
+            title: 'Metrics',
+            placement: 'answer',
+            surfaceIds: ['dash'],
+            messages: messages1,
+          },
+        },
+      ],
+    ]
+
+    chatStore.set({
+      nodes: new Map(closedTurn1Nodes),
+    })
+
+    const toolElClosed = mounted.container.querySelector('[data-tool="a2ui_render"]')
+    expect(toolElClosed?.getAttribute('data-state')).toBe('ok')
+    expect(toolElClosed?.querySelector('[data-a2ui-chart="bar"]')).toBeNull()
+    const tailEl = mounted.container.querySelector('[data-a2ui-turn-tail="1"]')
+    expect(tailEl).not.toBeNull()
+    expect(tailEl?.querySelector('[data-a2ui-chart="bar"]')).not.toBeNull()
+    expect(mounted.container.querySelectorAll('[data-a2ui-chart="bar"]')).toHaveLength(1)
+
+    const rendersAtClose = toolRenders
+    chatStore.set({
+      nodes: new Map([
+        ...closedTurn1Nodes,
+        [
+          'call-turn2',
+          {
+            kind: 'tool-call',
+            id: 'call-turn2',
+            anchorSeq: 20,
+            location: { turn: { turn: 2, status: 'open' } },
+            data: { root: { callId: 'call-turn2', name: 'read_file', phase: 'start' } },
+          },
+        ],
+      ]),
+    })
+    chatStore.set({
+      nodes: new Map([
+        ...closedTurn1Nodes,
+        [
+          'call-turn2',
+          {
+            kind: 'tool-call',
+            id: 'call-turn2',
+            anchorSeq: 20,
+            location: { turn: { turn: 2, status: 'closed' } },
+            data: { root: { callId: 'call-turn2', name: 'read_file', phase: 'result' } },
+          },
+        ],
+      ]),
+    })
+    expect(toolRenders).toBe(rendersAtClose)
+
+    const supersedeSnap: ChatTargetSnapshot = {
+      nodes: new Map([
+        [
+          'call-s1',
+          {
+            kind: 'tool-call',
+            id: 'call-s1',
+            anchorSeq: 30,
+            location: { turn: { turn: 3, status: 'open' } },
+            data: { root: { callId: 'call-s1', name: 'a2ui_render', phase: 'result' } },
+          },
+        ],
+        [
+          'a2ui:call-s1',
+          {
+            kind: A2UI_SURFACE_NODE_KIND,
+            id: 'call-s1',
+            anchorSeq: 31,
+            location: { turn: { turn: 3, status: 'open' } },
+            data: {
+              callId: 'call-s1',
+              turn: 3,
+              seq: 31,
+              title: 'Metrics',
+              placement: 'answer',
+              surfaceIds: ['dash'],
+              messages: messages1,
+            },
+          },
+        ],
+        [
+          'call-s2',
+          {
+            kind: 'tool-call',
+            id: 'call-s2',
+            anchorSeq: 32,
+            location: { turn: { turn: 3, status: 'open' } },
+            data: { root: { callId: 'call-s2', name: 'a2ui_render', phase: 'result' } },
+          },
+        ],
+        [
+          'a2ui:call-s2',
+          {
+            kind: A2UI_SURFACE_NODE_KIND,
+            id: 'call-s2',
+            anchorSeq: 33,
+            location: { turn: { turn: 3, status: 'open' } },
+            data: {
+              callId: 'call-s2',
+              turn: 3,
+              seq: 33,
+              title: 'Metrics Updated',
+              placement: 'answer',
+              surfaceIds: ['dash'],
+              messages: messages2,
+            },
+          },
+        ],
+      ]),
+    }
+    const supersedeStore: ChatExternalStore = {
+      subscribe: () => () => {},
+      getSnapshot: () => supersedeSnap,
+    }
+    const supMounted = mount(
+      <div>
+        <A2uiToolView
+          callId="call-s1"
+          toolName="a2ui_render"
+          phase="result"
+          sessionId="sess-answer-handoff"
+          chatStore={supersedeStore}
+          block={{ callId: 'call-s1', args: args1, isError: false, meta: meta1 }}
+        />
+        <A2uiToolView
+          callId="call-s2"
+          toolName="a2ui_render"
+          phase="result"
+          sessionId="sess-answer-handoff"
+          chatStore={supersedeStore}
+          block={{
+            callId: 'call-s2',
+            args: {
+              text: (k: string) =>
+                k === 'ui'
+                  ? ui2
+                  : k === 'title'
+                    ? 'Metrics Updated'
+                    : k === 'placement'
+                      ? 'answer'
+                      : undefined,
+            },
+            isError: false,
+            meta: {
+              kind: 'dsh-a2ui',
+              version: 1,
+              title: 'Metrics Updated',
+              placement: 'answer',
+              surfaceIds: ['dash'],
+              messages: messages2,
+            },
+          }}
+        />
+      </div>,
+    )
+    const toolNodes = supMounted.container.querySelectorAll('[data-tool="a2ui_render"]')
+    expect(toolNodes).toHaveLength(2)
+    expect(toolNodes[0]?.getAttribute('data-state')).toBe('ok')
+    expect(toolNodes[1]?.getAttribute('data-state')).toBe('live-settled')
+    expect(supMounted.container.querySelectorAll('[data-a2ui-chart="bar"]')).toHaveLength(1)
+  })
+
+  it('preserves SurfaceModel instance and generation when SurfaceSessionStore reconciles semantically identical streamed and coalesced messages', () => {
+    const program = [
+      'surface("dash")',
+      '$/rows = [{"k":"A","v":10},{"k":"B","v":20}]',
+      'root = Card(Column([Text("T"), Chart("bar", $/rows, xField="k", yField="v")]))',
+      '$/subtitle = "Ready"',
+    ].join('\n')
+    const streamSession = new StreamingExpressSession()
+    const splitAt = program.indexOf('$/subtitle')
+    streamSession.advance(program.slice(0, splitAt), false)
+    const streamed = streamSession.advance(program, true)
+    expect(streamed.error).toBeNull()
+    expect(streamed.messages.length).toBeGreaterThan(1)
+
+    const sessions = new SurfaceSessions()
+    const coalesced = sessions.compile('sess-eq', program)
+    expect(coalesced).toHaveLength(1)
+
+    const store = new SurfaceSessionStore()
+    store.reconcile(streamed.messages, {
+      streaming: true,
+      readOnly: true,
+      sessionId: 'sess-eq',
+      fingerprint: '',
+      visibleSurfaceIds: undefined,
+      onAction: undefined,
+    })
+    const surfaceBefore = store.getSurfaces()[0]
+    expect(surfaceBefore).toBeDefined()
+    expect(store.generation).toBe(0)
+
+    store.reconcile(coalesced, {
+      streaming: false,
+      readOnly: false,
+      sessionId: 'sess-eq',
+      fingerprint: computeMessagesFingerprint(coalesced),
+      visibleSurfaceIds: undefined,
+      onAction: undefined,
+    })
+    const surfacesAfter = store.getSurfaces()
+    expect(surfacesAfter).toHaveLength(1)
+    expect(surfacesAfter[0]).toBe(surfaceBefore)
+    expect(store.generation).toBe(0)
+
+    const updatedProgram = [
+      'surface("dash")',
+      '$/rows = [{"k":"A","v":99},{"k":"B","v":20}]',
+      'root = Card(Column([Text("T2"), Chart("bar", $/rows, xField="k", yField="v")]))',
+    ].join('\n')
+    const updatedMessages = new SurfaceSessions().compile('sess-eq-2', updatedProgram)
+    store.reconcile(updatedMessages, {
+      streaming: false,
+      readOnly: false,
+      sessionId: 'sess-eq',
+      fingerprint: computeMessagesFingerprint(updatedMessages),
+      visibleSurfaceIds: undefined,
+      onAction: undefined,
+    })
+    expect(store.generation).toBe(1)
+    expect(store.getSurfaces()[0]?.dataModel.get('/rows')).toEqual([
+      { k: 'A', v: 99 },
+      { k: 'B', v: 20 },
+    ])
+  })
+
+  it('suppresses entrance animation and preserves interactive state across preview -> settled ECharts handoff including width sync', () => {
+    const applied: Array<{ role: string; option: Record<string, unknown> }> = []
+    const makeMockChunk = (role: string, interactiveOnGetOption: boolean) => ({
+      initChartInstance: () => ({
+        on: () => {},
+        resize: () => {},
+        dispose: () => {},
+        getDataURL: () => '',
+        getOption: () =>
+          interactiveOnGetOption
+            ? {
+                dataZoom: [{ start: 20, end: 65 }],
+                legend: [{ selected: { A: true, B: false } }],
+              }
+            : {},
+        setOption: (opt: Record<string, unknown>) => {
+          applied.push({ role, option: opt })
+        },
+      }),
+    })
+
+    const dataA = [{ k: 'A', v: 1 }]
+    const dataB = [{ k: 'B', v: 2 }]
+
+    function HandoffHarness({
+      handoffRole,
+      handoffKey,
+      data,
+      interactiveGetOption,
+      chartKind = 'bar',
+      mounted = true,
+    }: {
+      handoffRole: 'preview' | 'settled'
+      handoffKey: string
+      data: unknown
+      interactiveGetOption: boolean
+      chartKind?: string
+      mounted?: boolean
+    }) {
+      const hostRef = useRef<HTMLDivElement | null>(null)
+      const [width, setWidth] = useState<number | undefined>(undefined)
+      const chunk = useMemo(
+        () => makeMockChunk(handoffRole, interactiveGetOption),
+        [handoffRole, interactiveGetOption],
+      )
+      const option = useMemo(
+        () => ({
+          legend: { data: ['A', 'B'] },
+          dataZoom: [{ type: 'slider', start: 0, end: 100 }],
+          series: [{ type: chartKind, data, label: { width } }],
+        }),
+        [chartKind, data, width],
+      )
+      useEChartsMount({
+        hostRef,
+        chunk: chunk as never,
+        option,
+        dark: true,
+        mounted,
+        chartKind,
+        dataIdentity: data,
+        handoffKey,
+        handoffRole,
+        onPointClick: () => {},
+        onContainerWidth: (w) => {
+          setWidth((prev) => (prev === undefined ? w : prev))
+        },
+      })
+      return (
+        <div
+          ref={(el) => {
+            hostRef.current = el
+            if (el) {
+              Object.defineProperty(el, 'clientWidth', { configurable: true, value: 480 })
+              Object.defineProperty(el, 'clientHeight', { configurable: true, value: 260 })
+            }
+          }}
+        />
+      )
+    }
+
+    const preview = mount(
+      <HandoffHarness
+        handoffRole="preview"
+        handoffKey="sess::s1::root"
+        data={dataA}
+        interactiveGetOption={true}
+      />,
+    )
+    const previewInit = applied.filter((item) => item.role === 'preview')
+    expect(previewInit.length).toBeGreaterThanOrEqual(1)
+    expect(previewInit[0]?.option.animation).toBeUndefined()
+
+    preview.unmount()
+
+    const settled = mount(
+      <HandoffHarness
+        handoffRole="settled"
+        handoffKey="sess::s1::root"
+        data={dataA}
+        interactiveGetOption={false}
+      />,
+    )
+    const settledInitialCalls = applied.filter((item) => item.role === 'settled')
+    expect(settledInitialCalls).toHaveLength(2)
+    for (const call of settledInitialCalls) {
+      expect(call.option.animation).toBe(false)
+      expect((call.option.dataZoom as Array<{ start?: number; end?: number }>)[0]).toMatchObject({
+        start: 20,
+        end: 65,
+      })
+      expect((call.option.legend as { selected?: Record<string, boolean> }).selected).toEqual({
+        A: true,
+        B: false,
+      })
+    }
+
+    settled.rerender(
+      <HandoffHarness
+        handoffRole="settled"
+        handoffKey="sess::s1::root"
+        data={dataB}
+        interactiveGetOption={false}
+      />,
+    )
+    const settledAfterDataChange = applied.filter((item) => item.role === 'settled')
+    expect(settledAfterDataChange).toHaveLength(3)
+    expect(settledAfterDataChange[2]?.option.animation).toBeUndefined()
+
+    mount(
+      <HandoffHarness
+        handoffRole="settled"
+        handoffKey="sess::unrelated::root"
+        data={dataA}
+        interactiveGetOption={false}
+      />,
+    )
+    const unrelatedCalls = applied.slice(settledAfterDataChange.length + previewInit.length)
+    expect(unrelatedCalls.length).toBeGreaterThanOrEqual(1)
+    expect(unrelatedCalls[0]?.option.animation).toBeUndefined()
+
+    resetChartHandoffRegistryForTests()
+    for (let i = 0; i < MAX_CHART_HANDOFF_ENTRIES + 3; i++) {
+      const p = mount(
+        <HandoffHarness
+          handoffRole="preview"
+          handoffKey={`sess::evict::${i}`}
+          data={dataA}
+          interactiveGetOption={false}
+        />,
+      )
+      p.unmount()
+    }
+    const beforeEvictLen = applied.length
+    mount(
+      <HandoffHarness
+        handoffRole="settled"
+        handoffKey="sess::evict::0"
+        data={dataA}
+        interactiveGetOption={false}
+      />,
+    )
+    expect(applied[beforeEvictLen]?.option.animation).toBeUndefined()
+    const beforeLatestLen = applied.length
+    mount(
+      <HandoffHarness
+        handoffRole="settled"
+        handoffKey={`sess::evict::${MAX_CHART_HANDOFF_ENTRIES + 2}`}
+        data={dataA}
+        interactiveGetOption={false}
+      />,
+    )
+    expect(applied[beforeLatestLen]?.option.animation).toBe(false)
+
+    resetChartHandoffRegistryForTests()
+    const barPrev = mount(
+      <HandoffHarness
+        handoffRole="preview"
+        handoffKey="sess::kind-swap::root"
+        data={dataA}
+        chartKind="bar"
+        interactiveGetOption={true}
+      />,
+    )
+    barPrev.unmount()
+    const beforeKindMismatchLen = applied.length
+    mount(
+      <HandoffHarness
+        handoffRole="settled"
+        handoffKey="sess::kind-swap::root"
+        data={dataB}
+        chartKind="line"
+        interactiveGetOption={false}
+      />,
+    )
+    expect(applied[beforeKindMismatchLen]?.option.animation).toBeUndefined()
+    expect(
+      (applied[beforeKindMismatchLen]?.option.legend as { selected?: unknown } | undefined)
+        ?.selected,
+    ).toBeUndefined()
+
+    resetChartHandoffRegistryForTests()
+    const remountPrev = mount(
+      <HandoffHarness
+        handoffRole="preview"
+        handoffKey="sess::remount::root"
+        data={dataA}
+        interactiveGetOption={true}
+      />,
+    )
+    remountPrev.unmount()
+    const settledToggle = mount(
+      <HandoffHarness
+        handoffRole="settled"
+        handoffKey="sess::remount::root"
+        data={dataA}
+        interactiveGetOption={false}
+        mounted={true}
+      />,
+    )
+    settledToggle.rerender(
+      <HandoffHarness
+        handoffRole="settled"
+        handoffKey="sess::remount::root"
+        data={dataB}
+        interactiveGetOption={false}
+        mounted={false}
+      />,
+    )
+    const beforeRemountLen = applied.length
+    settledToggle.rerender(
+      <HandoffHarness
+        handoffRole="settled"
+        handoffKey="sess::remount::root"
+        data={dataB}
+        interactiveGetOption={false}
+        mounted={true}
+      />,
+    )
+    expect(applied[beforeRemountLen]?.option.animation).toBeUndefined()
+    expect(
+      (applied[beforeRemountLen]?.option.legend as { selected?: unknown } | undefined)?.selected,
+    ).toBeUndefined()
+  })
+
+  it('collapses placement="answer" ToolView immediately when updating a previously docked surface', async () => {
+    await loadRuntimeChunk()
+    const sessions = new SurfaceSessions()
+    const dockMsgs = sessions.compile(
+      'dom-dock-upd',
+      'surface("panel")\nroot = Card(Text("Docked v1"))',
+    )
+    const updateMsgs = sessions.compile(
+      'dom-dock-upd',
+      'surface("panel", update=true)\nroot = Card(Text("Docked v2"))',
+    )
+    const snap: ChatTargetSnapshot = {
+      nodes: new Map([
+        [
+          'a2ui:call-dock-1',
+          {
+            kind: 'a2ui-surface',
+            id: 'call-dock-1',
+            anchorSeq: 10,
+            location: { turn: { turn: 1, status: 'closed' } },
+            data: {
+              callId: 'call-dock-1',
+              turn: 1,
+              seq: 10,
+              title: 'Panel',
+              placement: 'dock',
+              surfaceIds: ['panel'],
+              messages: dockMsgs,
+            },
+          },
+        ],
+        [
+          'a2ui:call-upd-2',
+          {
+            kind: 'a2ui-surface',
+            id: 'call-upd-2',
+            anchorSeq: 20,
+            location: { turn: { turn: 2, status: 'open' } },
+            data: {
+              callId: 'call-upd-2',
+              turn: 2,
+              seq: 20,
+              title: 'Panel',
+              placement: 'answer',
+              surfaceIds: ['panel'],
+              messages: updateMsgs,
+            },
+          },
+        ],
+      ]),
+    }
+    const store: ChatExternalStore = {
+      subscribe: () => () => {},
+      getSnapshot: () => snap,
+    }
+    const { container } = mount(
+      <A2uiToolView
+        callId="call-upd-2"
+        toolName="a2ui_render"
+        phase="result"
+        sessionId="sess-dock-upd"
+        chatStore={store}
+        block={{
+          callId: 'call-upd-2',
+          meta: {
+            kind: 'dsh-a2ui',
+            version: 1,
+            title: 'Panel',
+            placement: 'answer',
+            surfaceIds: ['panel'],
+            messages: updateMsgs,
+          },
+        }}
+      />,
+    )
+    expect(container.querySelector('[data-tool="a2ui_render"]')?.getAttribute('data-state')).toBe(
+      'ok',
+    )
+    expect(container.querySelector('[data-dsh-a2ui-card]')).toBeNull()
   })
 })

@@ -21,7 +21,7 @@
 4. **跨重启表面水合（Cross-Restart Hydration）**：
    - 当用户重启 DSH 后在历史会话中继续触发 `surface("id", update=true)`（此时 Host 内存冷启动、尚无该 Surface 记录），`SurfaceSessions.compile` 会自动补种一次占位 Surface 并重试，而非直接报未知 Surface 错误。
 5. **保护 KV-Cache 前缀的系统提示词落位**：
-   - `tool:a2ui` 系统提示词区块固定挂在优先级 `9200`（位于内置系统提示词尾部之后），避免破坏内置系统提示词的 KV-Cache 前缀复用；且当 A2UI 开关关闭或处于子 Agent 上下文（`parentCallId` 非空）时输出 0 token。
+   - `tool:a2ui` 系统提示词区块固定挂在优先级 `9200`（位于内置系统提示词尾部之后），避免破坏内置系统提示词的 KV-Cache 前缀复用；且当 A2UI 开关关闭或处于子 Agent 上下文（`session.header.origin === 'subagent'`，或 `session.header.delegationDepth` / `options.subagentDepth` 任一为正安全整数；严禁使用 `parentSession` 判定，避免误伤普通分叉、`rewind` 与 `side` 会话）时输出 0 token。
 
 ## 影响与约束
 

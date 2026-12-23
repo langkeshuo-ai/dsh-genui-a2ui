@@ -1,4 +1,5 @@
 import { isDangerousObjectKey, safeStringifyJson } from '../../shared/constants.ts'
+import { formatHighPrecisionBelowHundred } from '../../shared/number-parse.ts'
 import { tryParseLocalDate } from '../../shared/temporal.ts'
 import { normalizeSparklinePoints } from './stat-file-helpers.ts'
 import { makeUniqueIdFactory } from './v3-helpers.ts'
@@ -419,7 +420,7 @@ export function buildEndpointCurl(params: {
   }
 
   const extraHeaders: Array<readonly [string, string]> = []
-  const queryParts: string[] = []
+  const queryEntries: Array<readonly [string, string]> = []
   if (Array.isArray(params.params)) {
     for (const item of params.params) {
       if (typeof item !== 'object' || item === null) continue
@@ -435,14 +436,31 @@ export function buildEndpointCurl(params: {
           ? stripCrlf(String(rawSample))
           : `<${name}>`
       if (loc === 'query') {
-        queryParts.push(`${encodeURIComponent(name)}=${encodeURIComponent(sample)}`)
+        queryEntries.push([name, sample])
       } else if (loc === 'header') {
         extraHeaders.push([name, sample])
       }
     }
   }
-  if (queryParts.length > 0 && !targetUrl.includes('?')) {
-    targetUrl = `${targetUrl}?${queryParts.join('&')}`
+  if (queryEntries.length > 0) {
+    const hashIdx = targetUrl.indexOf('#')
+    const withoutHash = hashIdx >= 0 ? targetUrl.slice(0, hashIdx) : targetUrl
+    const hashPart = hashIdx >= 0 ? targetUrl.slice(hashIdx) : ''
+    const qIdx = withoutHash.indexOf('?')
+    const basePart = qIdx >= 0 ? withoutHash.slice(0, qIdx) : withoutHash
+    const existingQuery = qIdx >= 0 ? withoutHash.slice(qIdx + 1) : ''
+    const existingKeys = new Set(new URLSearchParams(existingQuery).keys())
+    const appended: string[] = []
+    for (const [k, v] of queryEntries) {
+      if (existingKeys.has(k)) continue
+      existingKeys.add(k)
+      appended.push(`${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+    }
+    if (appended.length > 0) {
+      const mergedQuery =
+        existingQuery !== '' ? `${existingQuery}&${appended.join('&')}` : appended.join('&')
+      targetUrl = `${basePart}?${mergedQuery}${hashPart}`
+    }
   }
 
   const rawMethod = typeof params.method === 'string' ? params.method.trim().toUpperCase() : 'GET'
@@ -1160,14 +1178,7 @@ export function computeTableNumericSummary(
         const absAvg = Math.abs(avg)
         let pctStr: string
         if (absAvg > 99.9 && absAvg < 100) {
-          pctStr = String(Math.trunc(avg * 1e6) / 1e6)
-          for (const d of [4, 5, 6]) {
-            const cand = Number(avg.toFixed(d))
-            if (Math.abs(cand) < 100) {
-              pctStr = String(cand)
-              break
-            }
-          }
+          pctStr = formatHighPrecisionBelowHundred(avg)
         } else if (absAvg > 0 && absAvg < 0.01) {
           pctStr = String(Number(avg.toFixed(3)))
         } else if (absAvg > 0 && absAvg < 0.1) {
@@ -1181,11 +1192,13 @@ export function computeTableNumericSummary(
         const formatted = Number.isInteger(avg) ? String(avg) : avg.toFixed(1)
         summary[col.key] = formatAvg(formatted)
       } else {
-        const sign = sum < 0 ? '-' : ''
         const absVal = Math.abs(sum)
+        const maxFrac = absVal > 0 && absVal < 0.01 ? 4 : 2
+        const roundedCheck = Number(absVal.toFixed(maxFrac))
+        const sign = sum < 0 && roundedCheck > 0 ? '-' : ''
         const formatted = Number.isInteger(absVal)
           ? absVal.toLocaleString('en-US')
-          : absVal.toLocaleString('en-US', { maximumFractionDigits: 2 })
+          : absVal.toLocaleString('en-US', { maximumFractionDigits: maxFrac })
         summary[col.key] = `${sign}${mixedCurrency ? '' : prefix}${formatted}`
       }
     }
@@ -1456,22 +1469,175 @@ export function formatTableExpandDetail(value: unknown): string {
   return String(value)
 }
 
-export function parseNumericScalarForBar(value: unknown): number | null {
-  if (typeof value === 'number') return Number.isFinite(value) ? value : null
-  if (typeof value === 'string') {
-    const norm = value.trim().replace(/\u2212/g, '-')
-    if (norm === '' || norm === '-' || norm === '—' || norm === '±0')
-      return norm === '±0' ? 0 : null
-    const cleaned = norm
-      .replace(/^±/, '')
-      .replace(/[¥$€£,\s%]/g, '')
-      .replace(/(?:ms|us|ns|s|kb|mb|gb|tb|pts|bp|bps)$/i, '')
-      .trim()
-    if (cleaned === '' || cleaned === '-' || cleaned === '+') return null
-    const num = Number(cleaned)
-    return Number.isFinite(num) ? num : null
+export type BarUnitFamily = 'plain' | 'percent' | 'bytes' | 'duration' | 'magnitude'
+
+export interface ParsedBarScalar {
+  readonly value: number
+  readonly family: BarUnitFamily
+  readonly factor?: number | undefined
+  readonly ambiguousByteOrBillion?: boolean | undefined
+}
+
+const BAR_CURRENCY_PREFIX_RE = /^(?:(?:US|CA|AU|HK|NT|SG|NZ|MX|CN)\s*)?[¥$€£₹₩]\s*/i
+
+const BAR_UNIT_SPEC: Readonly<
+  Record<string, { readonly family: BarUnitFamily; readonly factor: number }>
+> = {
+  '%': { family: 'percent', factor: 1 },
+  b: { family: 'bytes', factor: 1 },
+  byte: { family: 'bytes', factor: 1 },
+  bytes: { family: 'bytes', factor: 1 },
+  kb: { family: 'bytes', factor: 1e3 },
+  mb: { family: 'bytes', factor: 1e6 },
+  gb: { family: 'bytes', factor: 1e9 },
+  tb: { family: 'bytes', factor: 1e12 },
+  kib: { family: 'bytes', factor: 1024 },
+  mib: { family: 'bytes', factor: 1024 ** 2 },
+  gib: { family: 'bytes', factor: 1024 ** 3 },
+  tib: { family: 'bytes', factor: 1024 ** 4 },
+  ns: { family: 'duration', factor: 1e-6 },
+  us: { family: 'duration', factor: 1e-3 },
+  µs: { family: 'duration', factor: 1e-3 },
+  μs: { family: 'duration', factor: 1e-3 },
+  ms: { family: 'duration', factor: 1 },
+  s: { family: 'duration', factor: 1e3 },
+  sec: { family: 'duration', factor: 1e3 },
+  m: { family: 'duration', factor: 60_000 },
+  min: { family: 'duration', factor: 60_000 },
+  h: { family: 'duration', factor: 3_600_000 },
+  hr: { family: 'duration', factor: 3_600_000 },
+  d: { family: 'duration', factor: 86_400_000 },
+  k: { family: 'magnitude', factor: 1e3 },
+  万: { family: 'magnitude', factor: 1e4 },
+  亿: { family: 'magnitude', factor: 1e8 },
+  pts: { family: 'plain', factor: 1 },
+  bp: { family: 'plain', factor: 1 },
+  bps: { family: 'plain', factor: 1 },
+}
+
+const BAR_SCALAR_RE =
+  /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*(%|kib|mib|gib|tib|bytes|byte|kb|mb|gb|tb|ns|us|µs|μs|ms|sec|min|hr|pts|bps|bp|b|s|m|h|d|k|t|万|亿)?$/i
+
+export function parseBarScalarWithUnit(
+  value: unknown,
+  columnFamily?: BarUnitFamily | 'mixed',
+): ParsedBarScalar | null {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? { value, family: 'plain', factor: 1 } : null
   }
-  return null
+  if (typeof value !== 'string') return null
+  const norm = value.trim().replace(/\u2212/g, '-')
+  if (norm === '' || norm === '-' || norm === '—') return null
+  if (norm === '±0') return { value: 0, family: 'plain', factor: 1 }
+  let body = norm.replace(/^±/, '').trim()
+  let sign = ''
+  if (body[0] === '+' || body[0] === '-') {
+    sign = body[0]!
+    body = body.slice(1).trim()
+  }
+  const hasCurrency = BAR_CURRENCY_PREFIX_RE.test(body)
+  if (hasCurrency) {
+    body = body.replace(BAR_CURRENCY_PREFIX_RE, '')
+  }
+  const cleaned = `${sign}${body.replace(/[,\s]/g, '')}`
+  const match = BAR_SCALAR_RE.exec(cleaned)
+  if (!match) return null
+  const rawNum = Number(match[1])
+  if (!Number.isFinite(rawNum)) return null
+  const rawUnit = match[2] ?? ''
+  if (rawUnit === '') return { value: rawNum, family: 'plain', factor: 1 }
+  const lowerUnit = rawUnit.toLowerCase()
+  if (hasCurrency) {
+    if (lowerUnit === 'k') return { value: rawNum * 1e3, family: 'magnitude', factor: 1e3 }
+    if (lowerUnit === 'm') return { value: rawNum * 1e6, family: 'magnitude', factor: 1e6 }
+    if (lowerUnit === 'b') return { value: rawNum * 1e9, family: 'magnitude', factor: 1e9 }
+    if (lowerUnit === 't') return { value: rawNum * 1e12, family: 'magnitude', factor: 1e12 }
+  }
+  if (rawUnit === 'M') return { value: rawNum * 1e6, family: 'magnitude', factor: 1e6 }
+  if (rawUnit === 'T') return { value: rawNum * 1e12, family: 'magnitude', factor: 1e12 }
+  if (rawUnit === 'B') {
+    if (columnFamily === 'magnitude') {
+      return { value: rawNum * 1e9, family: 'magnitude', factor: 1e9 }
+    }
+    return { value: rawNum, family: 'bytes', factor: 1, ambiguousByteOrBillion: true }
+  }
+  if (lowerUnit === 't') return null
+  const spec = BAR_UNIT_SPEC[lowerUnit]
+  if (!spec) return null
+  return { value: rawNum * spec.factor, family: spec.family, factor: spec.factor }
+}
+
+export interface BarColumnScale {
+  readonly max: number
+  readonly family: BarUnitFamily | 'mixed'
+}
+
+export function resolveBarColumnScale(
+  values: readonly unknown[],
+  explicitMax?: number,
+): BarColumnScale {
+  const parsedList: ParsedBarScalar[] = []
+  let hasMagnitudePeer = false
+  let hasStrictBytesPeer = false
+  for (const rawCell of values) {
+    const parsed = parseBarScalarWithUnit(rawCell)
+    if (parsed === null) continue
+    parsedList.push(parsed)
+    if (parsed.family === 'magnitude') hasMagnitudePeer = true
+    if (parsed.family === 'bytes' && !parsed.ambiguousByteOrBillion) hasStrictBytesPeer = true
+  }
+  const treatAmbiguousBAsBillion = hasMagnitudePeer && !hasStrictBytesPeer
+
+  let detectedFamily: BarUnitFamily | 'mixed' | null = null
+  let maxFound = 0
+  let nonEmptyCount = 0
+  let uniformFactor: number | null = null
+  let hasVaryingFactor = false
+  for (const rawParsed of parsedList) {
+    const parsed =
+      treatAmbiguousBAsBillion && rawParsed.ambiguousByteOrBillion
+        ? { value: rawParsed.value * 1e9, family: 'magnitude' as const, factor: 1e9 }
+        : rawParsed
+    nonEmptyCount += 1
+    const isUnitlessZero = parsed.family === 'plain' && parsed.value === 0
+    if (!isUnitlessZero) {
+      if (detectedFamily === null) {
+        detectedFamily = parsed.family
+      } else if (detectedFamily !== 'mixed' && detectedFamily !== parsed.family) {
+        if (
+          (detectedFamily === 'plain' && parsed.family === 'magnitude') ||
+          (detectedFamily === 'magnitude' && parsed.family === 'plain')
+        ) {
+          detectedFamily = 'magnitude'
+        } else {
+          detectedFamily = 'mixed'
+        }
+      }
+      const f = parsed.factor ?? 1
+      if (uniformFactor === null) uniformFactor = f
+      else if (uniformFactor !== f) hasVaryingFactor = true
+    }
+    if (parsed.value > maxFound) maxFound = parsed.value
+  }
+  const family: BarUnitFamily | 'mixed' = detectedFamily ?? 'plain'
+  if (family === 'mixed') return { max: 0, family: 'mixed' }
+  if (typeof explicitMax === 'number' && Number.isFinite(explicitMax) && explicitMax > 0) {
+    if (family === 'plain' || family === 'percent') {
+      return { max: explicitMax, family }
+    }
+    if (!hasVaryingFactor && uniformFactor !== null) {
+      return { max: explicitMax * uniformFactor, family }
+    }
+    return { max: Math.max(explicitMax, maxFound), family }
+  }
+  if (nonEmptyCount > 0 && family === 'percent' && maxFound <= 100) {
+    return { max: 100, family: 'percent' }
+  }
+  return { max: maxFound > 0 ? maxFound : 100, family }
+}
+
+export function parseNumericScalarForBar(value: unknown): number | null {
+  return parseBarScalarWithUnit(value)?.value ?? null
 }
 
 export function parseSparklineCellPoints(value: unknown): readonly number[] {

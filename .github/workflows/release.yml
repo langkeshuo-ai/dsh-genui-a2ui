@@ -49,11 +49,12 @@ jobs:
 
       - name: Format, Lint, Typecheck, Build, Budgets, TLA+, Test & Pack Check
         run: |
-          npx biome format .
+          npx biome check --assist-enabled=false .
           npm run lint
           npm run typecheck
           npm run build
           npm run check:bundle
+          npm run check:mermaid
           npm run verify:tla:strict
           npm test
           npm run eval:check
@@ -81,6 +82,7 @@ jobs:
           npm ci
           npm run build
           npm run check:bundle
+          npm run check:mermaid
 
       - name: Publish to npm (OIDC Trusted Publisher or NPM_TOKEN)
         env:

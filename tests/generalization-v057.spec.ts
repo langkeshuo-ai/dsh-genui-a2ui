@@ -138,23 +138,27 @@ describe('v0.5.7 live generalization hardening', () => {
       exact,
       sub,
     )
-    expect(ptrs.has('/env/0/v')).toBe(true)
-    expect(ptrs.has('/env/0/value')).toBe(true)
-    expect(ptrs.has('/env/1/val')).toBe(true)
+    expect(ptrs.has('/env/0/v')).toBe(false)
+    expect(ptrs.has('/env/0/value')).toBe(false)
+    expect(ptrs.has('/env/1/val')).toBe(false)
     expect(exact.has('sk-live-alpha999')).toBe(true)
     expect(exact.has('pw-beta888')).toBe(true)
     expect(exact.has('production')).toBe(false)
 
     const dmObscured = new Set<string>()
+    const dmExact = new Set<string>()
+    const dmSub = new Set<string>()
     collectKvSecretsForDataModelUpdate(
       '/env/0',
       { k: 'AUTH_TOKEN', v: 'tok-gamma777' },
       new Set(['/env']),
       dmObscured,
+      dmExact,
+      dmSub,
     )
-    expect(dmObscured.has('/env/0/v')).toBe(true)
-    expect(dmObscured.has('/env/0/val')).toBe(true)
-    expect(dmObscured.has('/env/0/value')).toBe(true)
+    expect(dmObscured.size).toBe(0)
+    expect(dmExact.has('tok-gamma777')).toBe(true)
+    expect(dmSub.has('tok-gamma777')).toBe(true)
 
     const nodeExact = new Set<string>()
     const nodeSub = new Set<string>()

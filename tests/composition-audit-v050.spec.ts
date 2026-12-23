@@ -124,7 +124,10 @@ describe('v0.5.0 composition audit regressions', () => {
 
       const obscured = collectObscuredPointersFromMessages(msgs)
       expect(obscured.has('/pin')).toBe(true)
-      expect(obscured.has('/env/1/value')).toBe(true)
+      expect(obscured.has('/env/1/value')).toBe(false)
+      expect(
+        sessions.getSessionRedactionState('sec-host-1').secretExact.has('sk-top-secret-999'),
+      ).toBe(true)
 
       const obscuredCtx = collectObscuredContextPointersFromMessages(msgs, obscured)
       expect(obscuredCtx.has('/derivedCalc')).toBe(true)

@@ -37,6 +37,7 @@ interface KvDraftRow {
   readonly key: string
   readonly value: string
   readonly sensitive: boolean
+  readonly explicitSensitive?: boolean | undefined
 }
 
 function serializeKvSnapshot(raw: unknown): string {
@@ -690,7 +691,8 @@ export const DshKvEditorImpl = defineComponent<{
       id: r.id,
       key: r.key,
       value: r.value,
-      sensitive: isKvKeySensitive(r.key),
+      sensitive: Boolean(r.explicitSensitive || isKvKeySensitive(r.key)),
+      ...(r.explicitSensitive ? { explicitSensitive: true } : {}),
     }))
     if (!hasWritableItems) {
       setDraftState((prev) => ({ ...prev, rows: normalized, nextId }))
@@ -699,7 +701,7 @@ export const DshKvEditorImpl = defineComponent<{
     if (isObjectBacked) {
       const obj: Record<string, string> = {}
       for (const r of normalized) {
-        if (r.key === '' || isDangerousObjectKey(r.key)) continue
+        if (r.key === '' || isDangerousObjectKey(r.key) || Object.hasOwn(obj, r.key)) continue
         Object.defineProperty(obj, r.key, {
           value: r.value,
           enumerable: true,
@@ -718,7 +720,11 @@ export const DshKvEditorImpl = defineComponent<{
       props.setItems?.(obj)
       return
     }
-    const arr = normalized.map((r) => ({ key: r.key, value: r.value }))
+    const arr = normalized.map((r) =>
+      r.explicitSensitive
+        ? { key: r.key, value: r.value, sensitive: true }
+        : { key: r.key, value: r.value },
+    )
     const snap = serializeKvSnapshot(arr)
     setDraftState((prev) => ({
       ...prev,
@@ -823,7 +829,7 @@ export const DshKvEditorImpl = defineComponent<{
                         commitRows(next)
                       }}
                     />
-                    {row.sensitive ? (
+                    {row.sensitive && !readOnly ? (
                       <button
                         type="button"
                         className={css.kvEditorRevealBtn}

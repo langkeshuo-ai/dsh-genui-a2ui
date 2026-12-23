@@ -566,7 +566,7 @@ function isValidCalendarDate(year: number, month: number, day: number): boolean 
 export function normalizeIsoDate(raw: unknown): string | null {
   if (typeof raw === 'number') {
     if (!Number.isFinite(raw)) return null
-    const ms = Math.abs(raw) < 1e11 ? raw * 1000 : raw
+    const ms = Math.abs(raw) < 1e10 ? raw * 1000 : raw
     const d = new Date(ms)
     if (Number.isNaN(d.getTime())) return null
     const year = d.getUTCFullYear()
@@ -579,17 +579,22 @@ export function normalizeIsoDate(raw: unknown): string | null {
   if (/^-?\d{9,13}$/.test(text)) {
     return normalizeIsoDate(Number(text))
   }
+  const hasExplicitTz = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(text)
   const isoMatch = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:$|[T\s])/.exec(text)
+  let parseCandidate = text
   if (isoMatch) {
     const y = Number(isoMatch[1])
     const m = Number(isoMatch[2])
     const d = Number(isoMatch[3])
     if (!isValidCalendarDate(y, m, d)) return null
-    return `${isoMatch[1]!}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+    const paddedDate = `${isoMatch[1]!}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+    if (!hasExplicitTz) {
+      return paddedDate
+    }
+    parseCandidate = `${paddedDate}${text.slice(isoMatch[1]!.length + 1 + isoMatch[2]!.length + 1 + isoMatch[3]!.length)}`
   }
-  const parsed = new Date(text)
+  const parsed = new Date(parseCandidate)
   if (Number.isNaN(parsed.getTime())) return null
-  const hasExplicitTz = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(text)
   if (hasExplicitTz) {
     return parsed.toISOString().slice(0, 10)
   }

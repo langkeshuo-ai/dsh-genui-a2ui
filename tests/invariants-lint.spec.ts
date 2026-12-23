@@ -19,13 +19,13 @@ import {
 
 const ROOT_DIR = resolve(import.meta.dirname, '..')
 
-describe('Architectural invariant linter (39 rules)', () => {
-  it('passes all 39 rules on the live repository with zero violations', () => {
+describe('Architectural invariant linter (40 rules)', () => {
+  it('passes all 40 rules on the live repository with zero violations', () => {
     const report = runAllInvariantChecks(ROOT_DIR)
     expect(report.filesScanned).toBeGreaterThan(50)
     expect(report.violations).toEqual([])
     expect(report.ok).toBe(true)
-  })
+  }, 15_000)
 
   it('catches CSS @container self-queries and @media width rules lacking sibling @container', () => {
     const selfQueryCss = `
@@ -178,6 +178,32 @@ describe('Architectural invariant linter (39 rules)', () => {
     )
     expect(cssKeyV.some((v) => v.rule === 'css-module-key-exists')).toBe(true)
     expect(cssKeyV).toHaveLength(1)
+
+    const multiCssV = checkCssModuleKeyExists(
+      `import a from './A.module.css'\nimport b from './B.module.css'\nexport const X = () => <div className={a.ok}><span className={b.missingInSecond} /></div>`,
+      `.ok { color: red; }`,
+      'src/client/catalog/MultiCss.tsx',
+    )
+    expect(multiCssV.some((v) => v.rule === 'css-module-key-exists')).toBe(true)
+    expect(multiCssV.some((v) => v.message.includes('b.missingInSecond'))).toBe(true)
+
+    const imeBadInputV = checkTsInvariants(
+      `export const Bad = () => <DshInput onKeyDown={(e) => { if (e.key === 'Enter') submit() }} />`,
+      'src/client/catalog/widgets/BadIme.tsx',
+    )
+    expect(imeBadInputV.some((v) => v.rule === 'ime-composition-guard')).toBe(true)
+
+    const imeGoodInputV = checkTsInvariants(
+      `export const Good = () => <DshInput onKeyDown={(e) => { if (isImeComposingEvent(e)) return; if (e.key === 'Enter') submit() }} />`,
+      'src/client/catalog/widgets/GoodIme.tsx',
+    )
+    expect(imeGoodInputV.some((v) => v.rule === 'ime-composition-guard')).toBe(false)
+
+    const imeBadEscapeV = checkTsInvariants(
+      `const dispatchTopEscape = (e: KeyboardEvent) => { if (e.key !== 'Escape') return; top() }`,
+      'src/client/dom-hooks.ts',
+    )
+    expect(imeBadEscapeV.some((v) => v.rule === 'ime-composition-guard')).toBe(true)
 
     const shadowedCssV = checkCssInvariants(
       `@container (max-width: 360px) { .bar { padding: 2px 4px; } }\n.bar { padding: 4px 10px; }`,

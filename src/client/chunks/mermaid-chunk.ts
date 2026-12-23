@@ -443,8 +443,113 @@ function filterScopedCssBlock(body: string, rootId: string): string {
   return safeRules.join('\n')
 }
 
-const UNSAFE_INLINE_STYLE_PROP_RE =
-  /^(?:position|z-index|inset(?:-(?:block|inline)(?:-(?:start|end))?)?|top|right|bottom|left|behavior|-moz-binding)$/i
+const SAFE_CSS_PROP_NAME_RE = /^[a-z][a-z0-9-]*$/
+const SAFE_INLINE_STYLE_PROPS = new Set([
+  'alignment-baseline',
+  'background',
+  'background-color',
+  'baseline-shift',
+  'border',
+  'border-bottom',
+  'border-color',
+  'border-left',
+  'border-radius',
+  'border-right',
+  'border-style',
+  'border-top',
+  'border-width',
+  'box-shadow',
+  'box-sizing',
+  'clip-path',
+  'color',
+  'cursor',
+  'direction',
+  'display',
+  'dominant-baseline',
+  'fill',
+  'fill-opacity',
+  'fill-rule',
+  'filter',
+  'flex',
+  'flex-direction',
+  'flex-wrap',
+  'font',
+  'font-family',
+  'font-size',
+  'font-style',
+  'font-variant',
+  'font-weight',
+  'gap',
+  'height',
+  'justify-content',
+  'align-items',
+  'letter-spacing',
+  'line-height',
+  'margin',
+  'margin-bottom',
+  'margin-left',
+  'margin-right',
+  'margin-top',
+  'marker',
+  'marker-end',
+  'marker-mid',
+  'marker-start',
+  'max-height',
+  'max-width',
+  'min-height',
+  'min-width',
+  'opacity',
+  'outline',
+  'overflow',
+  'overflow-wrap',
+  'overflow-x',
+  'overflow-y',
+  'padding',
+  'padding-bottom',
+  'padding-left',
+  'padding-right',
+  'padding-top',
+  'paint-order',
+  'pointer-events',
+  'rx',
+  'ry',
+  'shape-rendering',
+  'stop-color',
+  'stop-opacity',
+  'stroke',
+  'stroke-dasharray',
+  'stroke-dashoffset',
+  'stroke-linecap',
+  'stroke-linejoin',
+  'stroke-miterlimit',
+  'stroke-opacity',
+  'stroke-width',
+  'table-layout',
+  'text-align',
+  'text-anchor',
+  'text-decoration',
+  'text-overflow',
+  'text-rendering',
+  'text-transform',
+  'transform',
+  'transform-box',
+  'transform-origin',
+  'user-select',
+  'vector-effect',
+  'vertical-align',
+  'visibility',
+  'white-space',
+  'width',
+  'word-break',
+  'word-spacing',
+  'word-wrap',
+  'writing-mode',
+])
+
+function isSafeInlineStyleProp(prop: string): boolean {
+  const normalized = prop.trim().toLowerCase()
+  return SAFE_CSS_PROP_NAME_RE.test(normalized) && SAFE_INLINE_STYLE_PROPS.has(normalized)
+}
 
 function filterInlineStyleDeclarations(cssText: string): string {
   const clean = stripCssComments(cssText)
@@ -458,7 +563,7 @@ function filterInlineStyleDeclarations(cssText: string): string {
       if (colon === -1) return false
       const prop = decl.slice(0, colon).trim()
       const val = decl.slice(colon + 1).trim()
-      if (UNSAFE_INLINE_STYLE_PROP_RE.test(prop)) return false
+      if (!isSafeInlineStyleProp(prop)) return false
       if (hasUnsafeCssContent(val)) return false
       return true
     })

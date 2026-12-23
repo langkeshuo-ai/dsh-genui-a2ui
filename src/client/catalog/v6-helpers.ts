@@ -252,6 +252,7 @@ export interface NormalizedKvEditorRow {
   readonly key: string
   readonly value: string
   readonly sensitive: boolean
+  readonly explicitSensitive?: boolean | undefined
 }
 
 export function normalizeKvEditorRows(raw: unknown): readonly NormalizedKvEditorRow[] {
@@ -266,7 +267,13 @@ export function normalizeKvEditorRows(raw: unknown): readonly NormalizedKvEditor
         typeof rawVal === 'object' && rawVal !== null
           ? safeStringifyJson(rawVal, 0)
           : String(rawVal)
-      out.push({ key, value, sensitive: isSecretKey(key) })
+      const explicitSensitive = rec.sensitive === true || rec.masked === true
+      out.push({
+        key,
+        value,
+        sensitive: explicitSensitive || isSecretKey(key),
+        ...(explicitSensitive ? { explicitSensitive: true } : {}),
+      })
     }
     return out
   }

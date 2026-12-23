@@ -1,3 +1,4 @@
+import { parseHumanNumber } from '../../shared/number-parse.ts'
 import {
   formatLocalDateValue,
   parseLocalDateAnchor,
@@ -35,16 +36,13 @@ export function clampAndStepNumber(params: {
     typeof params.step === 'number' && Number.isFinite(params.step) && params.step > 0
       ? params.step
       : 1
-  const isEmptyCur =
-    params.current === undefined ||
-    params.current === null ||
-    (typeof params.current === 'string' && params.current.trim() === '')
-  const curNum = isEmptyCur ? Number.NaN : Number(params.current)
-  const base = Number.isFinite(curNum)
-    ? curNum
-    : typeof params.min === 'number' && Number.isFinite(params.min)
-      ? params.min
-      : 0
+  const parsedCur = parseHumanNumber(params.current)
+  const base =
+    parsedCur !== null
+      ? parsedCur
+      : typeof params.min === 'number' && Number.isFinite(params.min)
+        ? params.min
+        : 0
   const precision = Math.max(decimalPlacesOf(step), decimalPlacesOf(base))
   let next = Number((base + params.delta * step).toFixed(precision))
   if (typeof params.min === 'number' && Number.isFinite(params.min)) {
@@ -53,7 +51,7 @@ export function clampAndStepNumber(params: {
   if (typeof params.max === 'number' && Number.isFinite(params.max)) {
     next = Math.min(params.max, next)
   }
-  return next
+  return next === 0 ? 0 : next
 }
 
 export function normalizeMultiSelectMergedOptions(

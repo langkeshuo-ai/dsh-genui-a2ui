@@ -1,6 +1,6 @@
 {
   "name": "dsh-genui-a2ui",
-  "version": "0.5.17",
+  "version": "0.5.20",
   "description": "Google A2UI 1.0 Generative UI plugin for DeepSeek Harness — stream 64 native interactive components, 26 chart types, Mermaid diagrams, 0ms simulators, and approval gates inline in chat.",
   "license": "MIT",
   "author": "Geekhyt",
@@ -78,6 +78,7 @@
     "check:comments": "node scripts/check-no-comments.mjs",
     "check:invariants": "node scripts/check-invariants.mjs",
     "check:bundle": "node scripts/check-bundle-budget.mjs",
+    "check:mermaid": "node scripts/check-mermaid-smoke.mjs",
     "check:host-api": "node scripts/check-host-api.mjs",
     "verify:tla": "node scripts/verify-tla.mjs",
     "verify:tla:strict": "node scripts/verify-tla.mjs --download --strict",

@@ -243,10 +243,33 @@ const KEY_QUALIFIER_WORDS = new Set([
   'project',
 ])
 
+const SECRET_PASS_NEIGHBORS = new Set(
+  'db database sql redis mongo pg postgres mysql smtp mail ftp ssh sudo root admin user login auth account vpn wifi vault keystore truststore cert pfx p12 code word phrase key secret'.split(
+    ' ',
+  ),
+)
+
+const PASS_BENIGN_WORDS = new Set(
+  'rate ratio count total score percent pct test check gate build ci qa eval stage step status result metric threshold rule url uri target upstream route forward redirect proxy'.split(
+    ' ',
+  ),
+)
+
+const SECRET_CODE_NEIGHBORS = new Set(
+  'verify verification auth authorization access pass recovery backup invite invitation otp mfa totp sms security confirm confirmation reset activation pin secret unlock'.split(
+    ' ',
+  ),
+)
+
 function hasPrecedingSecretKeyPrefix(words: readonly string[], keyIdx: number): boolean {
+  let seenService = false
+  let seenAccount = false
   for (let j = keyIdx - 1; j >= 0; j -= 1) {
     const w = words[j] ?? ''
     if (SECRET_KEY_PREFIXES.has(w)) return true
+    if (w === 'service') seenService = true
+    if (w === 'account') seenAccount = true
+    if (seenService && seenAccount) return true
     if (!KEY_QUALIFIER_WORDS.has(w)) return false
   }
   return false
@@ -412,6 +435,20 @@ export function isSecretKey(key: string): boolean {
       const hasBenignNeighbor =
         words.length > 1 && words.some((other, idx) => idx !== i && PIN_BENIGN_WORDS.has(other))
       if (!hasBenignNeighbor) return true
+      continue
+    }
+    if (w === 'pass') {
+      const hasBenignPass = words.some((other, idx) => idx !== i && PASS_BENIGN_WORDS.has(other))
+      if (
+        !hasBenignPass &&
+        words.some((other, idx) => idx !== i && SECRET_PASS_NEIGHBORS.has(other))
+      ) {
+        return true
+      }
+      continue
+    }
+    if (w === 'code') {
+      if (words.some((other, idx) => idx !== i && SECRET_CODE_NEIGHBORS.has(other))) return true
       continue
     }
     if (SECRET_SINGLE_WORDS.has(w)) return true

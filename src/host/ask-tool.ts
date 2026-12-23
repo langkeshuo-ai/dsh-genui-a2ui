@@ -173,6 +173,10 @@ interface PendingEntry {
   readonly obscuredPointers: ReadonlySet<string>
   readonly obscuredPointersBySurface: ReadonlyMap<string, ReadonlySet<string>> | null
   readonly obscuredContextPointers: ReadonlySet<string>
+  readonly kvPointers: ReadonlySet<string>
+  readonly components: readonly Record<string, unknown>[]
+  readonly seedBlockedExact: ReadonlySet<string>
+  readonly seedBlockedSubstrings: ReadonlySet<string>
   resolve(settlement: AskSettlement): void
   reject(error: Error): void
   cleanup(): void
@@ -239,6 +243,10 @@ export class PendingAskRegistry {
     readonly obscuredPointers?: ReadonlySet<string> | undefined
     readonly obscuredPointersBySurface?: ReadonlyMap<string, ReadonlySet<string>> | undefined
     readonly obscuredContextPointers?: ReadonlySet<string> | undefined
+    readonly kvPointers?: ReadonlySet<string> | undefined
+    readonly components?: readonly Record<string, unknown>[] | undefined
+    readonly seedBlockedExact?: ReadonlySet<string> | undefined
+    readonly seedBlockedSubstrings?: ReadonlySet<string> | undefined
   }): Promise<AskSettlement> {
     const {
       sessionId,
@@ -251,6 +259,10 @@ export class PendingAskRegistry {
       obscuredPointers,
       obscuredPointersBySurface,
       obscuredContextPointers,
+      kvPointers,
+      components,
+      seedBlockedExact,
+      seedBlockedSubstrings,
     } = options
     if (this.disposed) {
       return Promise.reject(new Error('dsh-genui-a2ui plugin disposed'))
@@ -335,6 +347,10 @@ export class PendingAskRegistry {
             ? obscuredPointersBySurface
             : null,
         obscuredContextPointers: obscuredContextPointers ?? obscuredPointers ?? new Set<string>(),
+        kvPointers: kvPointers ?? new Set<string>(),
+        components: components ?? [],
+        seedBlockedExact: seedBlockedExact ?? new Set<string>(),
+        seedBlockedSubstrings: seedBlockedSubstrings ?? new Set<string>(),
         resolve: (settlement) => {
           cleanup()
           this.removeEntry(sessionId, callId, entry)
@@ -392,8 +408,9 @@ export class PendingAskRegistry {
       return false
     }
 
-    const blockedExact = new Set<string>()
-    const blockedSubstrings = new Set<string>()
+    const blockedExact = new Set<string>(target.seedBlockedExact)
+    const blockedSubstrings = new Set<string>(target.seedBlockedSubstrings)
+    const dynamicKvObscured = new Set<string>(target.obscuredPointers)
     if (isPlainRecord(input.dataModels)) {
       for (const [sidKey, surfaceModel] of Object.entries(input.dataModels)) {
         const perSurfaceObscured =
@@ -402,6 +419,17 @@ export class PendingAskRegistry {
             : target.allowedSurfaceIds === null || target.allowedSurfaceIds.has(sidKey)
               ? target.obscuredPointers
               : new Set<string>()
+        if (target.kvPointers.size > 0) {
+          collectKvSecretsForDataModelUpdate(
+            '/',
+            surfaceModel,
+            target.kvPointers,
+            dynamicKvObscured,
+            blockedExact,
+            blockedSubstrings,
+            true,
+          )
+        }
         collectSecretsFromNode(
           surfaceModel,
           perSurfaceObscured,
@@ -419,9 +447,16 @@ export class PendingAskRegistry {
         true,
       )
     }
+    const effectiveObscuredContextPointers =
+      target.components.length > 0 && dynamicKvObscured.size > target.obscuredPointers.size
+        ? new Set<string>([
+            ...target.obscuredContextPointers,
+            ...collectObscuredContextPointersFromMessages([], dynamicKvObscured, target.components),
+          ])
+        : target.obscuredContextPointers
     collectSecretsFromNode(
       input.context,
-      target.obscuredContextPointers,
+      effectiveObscuredContextPointers,
       blockedExact,
       blockedSubstrings,
       false,
@@ -492,7 +527,7 @@ export class PendingAskRegistry {
       ...(scrubbedUserMessage !== '' ? { userMessage: scrubbedUserMessage } : {}),
       context: sanitizePayloadObject(
         input.context,
-        target.obscuredContextPointers,
+        effectiveObscuredContextPointers,
         false,
         blockedExact,
         blockedSubstrings,
@@ -749,6 +784,10 @@ export function createAskTool(sessions: SurfaceSessions, asks: PendingAskRegistr
         obscuredPointers,
         sessionRedaction.components,
       )
+      const askComponents: Record<string, unknown>[] = [...sessionRedaction.components]
+      collectMessageComponents(messages, askComponents)
+      const askKvPointers = new Set<string>(sessionRedaction.kvPointers)
+      resolveTemplateKvPointers(askComponents, askKvPointers)
       const settlement = await asks.wait({
         sessionId: sid,
         callId,
@@ -760,6 +799,10 @@ export function createAskTool(sessions: SurfaceSessions, asks: PendingAskRegistr
         obscuredPointers,
         obscuredPointersBySurface,
         obscuredContextPointers,
+        kvPointers: askKvPointers,
+        components: askComponents,
+        seedBlockedExact: sessionRedaction.secretExact,
+        seedBlockedSubstrings: sessionRedaction.secretSubstrings,
       })
 
       if (settlement.status !== 'answered') {

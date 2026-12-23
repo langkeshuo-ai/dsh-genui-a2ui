@@ -451,7 +451,9 @@ root = Column([tf, btn])`,
     expect(obsCtx.has('/whole')).toBe(true)
 
     expect(
-      isSubagentCall({ agent: { session: { parentId: '', header: { parentSession: '  ' } } } }),
+      isSubagentCall({
+        agent: { session: { parentId: '', header: { parentSession: '  ' } } },
+      } as unknown as Parameters<typeof isSubagentCall>[0]),
     ).toBe(false)
 
     const stream = new StreamingExpressSession()

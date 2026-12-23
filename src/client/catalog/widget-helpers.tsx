@@ -18,7 +18,7 @@ import {
   useState,
 } from 'react'
 import { createPortal } from 'react-dom'
-import { usePortalPopover } from '../dom-hooks.ts'
+import { isImeComposingEvent, usePortalPopover } from '../dom-hooks.ts'
 import { isSafeStaticSvgImage } from '../mermaid-safe.ts'
 import { ErrorBoundary } from '../runtime/ErrorBoundary.tsx'
 import css from './Catalog.module.css'
@@ -34,6 +34,15 @@ export const InsideButtonContext = createContext(false)
 export const SurfaceReadOnlyContext = createContext(false)
 
 export const SurfaceResetKeyContext = createContext('0:0')
+
+export interface SurfaceChartHandoffContextValue {
+  readonly role: 'preview' | 'settled'
+  readonly sessionId: string
+}
+
+export const SurfaceChartHandoffContext = createContext<SurfaceChartHandoffContextValue | null>(
+  null,
+)
 
 export const ModalCloseContext = createContext<(() => void) | null>(null)
 
@@ -462,7 +471,7 @@ function moveRovingFocus(
   allowHorizontal: boolean,
   onSelectIndex?: (index: number) => void,
 ): void {
-  if (!container) return
+  if (!container || isImeComposingEvent(e)) return
   const k = e.key
   if (
     !allowHorizontal &&

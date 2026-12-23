@@ -163,9 +163,102 @@ describe('Prompt optimizations & cross-restart update=true hydration', () => {
     expect(renderWhen?.({ agent: mainAgent })).toBe(true)
     expect(registeredSection!.text({ scope: mainAgent })).toBe(A2UI_SYSTEM_GUIDANCE)
 
-    const subAgent = { isSubagent: true, session: { id: 'sess-sub' } }
+    const subAgent = {
+      session: {
+        id: 'sess-sub',
+        header: { id: 'sess-sub', origin: 'subagent', delegationDepth: 1 },
+      },
+    }
     expect(renderWhen?.({ agent: subAgent })).toBe(false)
     expect(registeredSection!.text({ scope: subAgent })).toBe('')
+
+    for (const forkedMainAgent of [
+      {
+        session: {
+          id: 'sess-prompt-fork',
+          header: { id: 'sess-prompt-fork', parentSession: 'sess-prompt', isSeeded: true },
+        },
+      },
+      {
+        session: {
+          id: 'sess-prompt-fork-parentless',
+          header: { id: 'sess-prompt-fork-parentless', isSeeded: true },
+        },
+      },
+      {
+        session: {
+          id: 'sess-prompt-rewind',
+          header: {
+            id: 'sess-prompt-rewind',
+            parentSession: 'sess-prompt',
+            origin: 'rewind',
+            isSeeded: true,
+          },
+        },
+      },
+      {
+        session: {
+          id: 'sess-prompt-side',
+          header: {
+            id: 'sess-prompt-side',
+            parentSession: 'sess-prompt',
+            origin: 'side',
+            isSeeded: true,
+          },
+        },
+      },
+    ]) {
+      expect(renderWhen?.({ agent: forkedMainAgent })).toBe(true)
+      expect(registeredSection!.text({ scope: forkedMainAgent })).toBe(A2UI_SYSTEM_GUIDANCE)
+    }
+
+    for (const delegatedSubAgent of [
+      {
+        session: {
+          id: 'sess-prompt-sub-origin',
+          header: {
+            id: 'sess-prompt-sub-origin',
+            parentSession: 'sess-prompt',
+            origin: 'subagent',
+          },
+        },
+      },
+      {
+        session: {
+          id: 'sess-prompt-sub-depth',
+          header: { id: 'sess-prompt-sub-depth', parentSession: 'sess-prompt', delegationDepth: 1 },
+        },
+      },
+      {
+        options: { subagentDepth: 1 },
+        session: {
+          id: 'sess-prompt-sub-fork',
+          header: {
+            id: 'sess-prompt-sub-fork',
+            parentSession: 'sess-prompt',
+            origin: 'subagent',
+            delegationDepth: 1,
+            isSeeded: true,
+          },
+        },
+      },
+      {
+        options: {},
+        session: {
+          id: 'sess-prompt-sub-resumed',
+          header: {
+            id: 'sess-prompt-sub-resumed',
+            parentSession: 'sess-prompt',
+            origin: 'subagent',
+            delegationDepth: 1,
+            isSeeded: false,
+          },
+        },
+      },
+    ]) {
+      expect(renderWhen?.({ agent: delegatedSubAgent })).toBe(false)
+      expect(registeredSection!.text({ scope: delegatedSubAgent })).toBe('')
+    }
 
     toolAdmitted = false
     expect(registeredSection!.text({ scope: mainAgent })).toBe('')

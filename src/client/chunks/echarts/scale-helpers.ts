@@ -1,3 +1,5 @@
+import { formatHighPrecisionBelowHundred } from '../../../shared/number-parse.ts'
+
 export function visualWidthOf(raw: string): number {
   let units = 0
   for (const ch of raw) {
@@ -206,8 +208,11 @@ export function applyMarkAreaHeadroom(
 }
 
 export function formatCompactTickNum(v: number, span?: number): string {
-  if (!Number.isFinite(v)) return '0'
+  if (!Number.isFinite(v) || v === 0) return '0'
   const abs = Math.abs(v)
+  if (abs > 99.9 && abs < 100) {
+    return formatHighPrecisionBelowHundred(v)
+  }
   if (span !== undefined && span > 0) {
     if (span < 2 && abs < 1e4) {
       const digits = span < 0.005 ? 5 : span < 0.05 ? 4 : span < 0.5 ? 3 : 2

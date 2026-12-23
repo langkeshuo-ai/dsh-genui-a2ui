@@ -660,7 +660,11 @@ export const DshTreeImpl = defineComponent<{
           <DshInput
             icon={SEARCH_ICON_14}
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            disabled={readOnly}
+            onChange={(e) => {
+              if (readOnly) return
+              setQuery(e.target.value)
+            }}
             placeholder={msg.treeSearchPlaceholder}
             aria-label={msg.treeSearchPlaceholder}
           />

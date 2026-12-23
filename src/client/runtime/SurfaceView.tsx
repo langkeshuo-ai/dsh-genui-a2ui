@@ -21,6 +21,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react'
+import { collectMessageSurfaceIds } from '../../shared/a2ui-message.ts'
 import { isDangerousObjectKey } from '../../shared/constants.ts'
 import {
   buildTemplatePathMap,
@@ -39,6 +40,8 @@ import { DSH_CLIENT_CATALOGS } from '../catalog/index.ts'
 import {
   type SurfaceActionStatus,
   SurfaceActionStatusContext,
+  SurfaceChartHandoffContext,
+  type SurfaceChartHandoffContextValue,
   SurfaceReadOnlyContext,
   SurfaceResetKeyContext,
   SurfaceValidationContext,
@@ -146,6 +149,7 @@ const HostMarkdown = memo(function HostMarkdown({ markdown }: MarkdownComponentP
 
 export function collectObscuredPointers(
   surface: SurfaceModel<ReactCatalogComponent>,
+  includeDynamicArrayPointers = false,
 ): Set<string> | null {
   const pointers = new Set<string>()
   const kvPointers = new Set<string>()
@@ -174,7 +178,15 @@ export function collectObscuredPointers(
     if (kvPointers.size > 0) {
       const rootData = surface.dataModel.get('/')
       if (rootData !== undefined) {
-        collectKvSecretsForDataModelUpdate('/', rootData, kvPointers, pointers)
+        collectKvSecretsForDataModelUpdate(
+          '/',
+          rootData,
+          kvPointers,
+          pointers,
+          undefined,
+          undefined,
+          includeDynamicArrayPointers,
+        )
       }
     }
   } catch (err) {
@@ -219,18 +231,22 @@ function scrubSanitizedTree(
 export function readSanitizedDataModels(
   processor: MessageProcessor<ReactCatalogComponent>,
   visibleSurfaceIds?: ReadonlySet<string>,
+  seedBlockedExact?: ReadonlySet<string>,
+  seedBlockedSubstrings?: ReadonlySet<string>,
 ): Record<string, unknown> {
   const result: Record<string, unknown> = {}
   for (const surface of processor.getSurfaces().values()) {
     if (visibleSurfaceIds !== undefined && !visibleSurfaceIds.has(surface.id)) continue
     if (isDangerousObjectKey(surface.id)) continue
-    const obscured = collectObscuredPointers(surface)
+    const obscured = collectObscuredPointers(surface, true)
     if (obscured === null) continue
     const raw = surface.dataModel.get('/')
     let cleaned = sanitizeDataModel(raw, obscured)
     const { blockedExact, blockedSubstrings, failed } = collectBlockedSecretValues(
       surface,
       obscured,
+      seedBlockedExact,
+      seedBlockedSubstrings,
     )
     if (failed) continue
     if (blockedExact.size > 0 || blockedSubstrings.size > 0) {
@@ -255,13 +271,15 @@ export function readSanitizedDataModels(
 function collectBlockedSecretValues(
   surface: SurfaceModel<ReactCatalogComponent>,
   obscuredPointers: ReadonlySet<string>,
+  seedExact?: ReadonlySet<string>,
+  seedSubstrings?: ReadonlySet<string>,
 ): {
   readonly blockedExact: Set<string>
   readonly blockedSubstrings: Set<string>
   readonly failed: boolean
 } {
-  const blockedExact = new Set<string>()
-  const blockedSubstrings = new Set<string>()
+  const blockedExact = new Set<string>(seedExact)
+  const blockedSubstrings = new Set<string>(seedSubstrings)
   for (const pointer of obscuredPointers) {
     if (!pointer.trim().startsWith('/')) continue
     try {
@@ -396,10 +414,17 @@ interface SurfaceRedactionState {
 
 function resolveSurfaceRedactionState(
   surface: SurfaceModel<ReactCatalogComponent>,
+  seedExact?: ReadonlySet<string>,
+  seedSubstrings?: ReadonlySet<string>,
 ): SurfaceRedactionState | null {
-  const obscured = collectObscuredPointers(surface)
+  const obscured = collectObscuredPointers(surface, true)
   if (obscured === null) return null
-  const { blockedExact, blockedSubstrings, failed } = collectBlockedSecretValues(surface, obscured)
+  const { blockedExact, blockedSubstrings, failed } = collectBlockedSecretValues(
+    surface,
+    obscured,
+    seedExact,
+    seedSubstrings,
+  )
   if (failed) return null
   return { obscured, blockedExact, blockedSubstrings }
 }
@@ -486,6 +511,8 @@ export function sanitizeActionContextForSurface(
 export function sanitizeActionPayloadForSurface(
   surface: SurfaceModel<ReactCatalogComponent> | undefined,
   action: ActionPayload,
+  seedExact?: ReadonlySet<string>,
+  seedSubstrings?: ReadonlySet<string>,
 ): ActionPayload {
   if (surface === undefined) {
     const enriched = enrichActionWithSelection({ ...action, context: {} })
@@ -495,7 +522,7 @@ export function sanitizeActionPayloadForSurface(
       ...(enriched.userMessage !== undefined ? { userMessage: undefined } : {}),
     }
   }
-  const state = resolveSurfaceRedactionState(surface)
+  const state = resolveSurfaceRedactionState(surface, seedExact, seedSubstrings)
   if (state === null) {
     const enriched = enrichActionWithSelection({ ...action, context: {} })
     return {
@@ -556,8 +583,107 @@ export interface SurfaceGroupViewProps {
   readonly readOnlyLabel?: string | undefined
   readonly headerRight?: ReactNode | undefined
   readonly variant?: 'card' | 'bare' | undefined
+  readonly handoffRole?: 'preview' | 'settled' | undefined
   readonly onAction?: SurfaceActionCallback | undefined
   readonly openWorkspaceFile?: WorkspaceFileOpener | undefined
+}
+
+function serializeCanonicalJson(value: unknown, seen = new WeakSet<object>()): string {
+  if (value === null) return 'null'
+  if (value === undefined) return 'undefined'
+  const t = typeof value
+  if (t === 'boolean' || t === 'number' || t === 'string') return JSON.stringify(value)
+  if (t !== 'object') return String(value)
+  const obj = value as object
+  if (seen.has(obj)) return '"[Circular]"'
+  seen.add(obj)
+  try {
+    if (Array.isArray(value)) {
+      return `[${value.map((item) => (item === undefined ? 'null' : serializeCanonicalJson(item, seen))).join(',')}]`
+    }
+    const rec = value as Record<string, unknown>
+    const keys = Object.keys(rec).sort()
+    const parts: string[] = []
+    for (const k of keys) {
+      const v = rec[k]
+      if (v === undefined) continue
+      parts.push(`${JSON.stringify(k)}:${serializeCanonicalJson(v, seen)}`)
+    }
+    return `{${parts.join(',')}}`
+  } finally {
+    seen.delete(obj)
+  }
+}
+
+function serializeProcessorSurfaces(
+  processor: MessageProcessor<ReactCatalogComponent>,
+): Map<string, string> {
+  const out = new Map<string, string>()
+  const surfaces = [...processor.getSurfaces().entries()].sort(([a], [b]) =>
+    a < b ? -1 : a > b ? 1 : 0,
+  )
+  for (const [id, surface] of surfaces) {
+    const catalogId = surface.defaultCatalog?.id ?? ''
+    const components = [...surface.componentsModel.entries]
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([compId, comp]) => [compId, comp.type, comp.properties, comp.metadata ?? null])
+    const dataRoot = surface.dataModel.get('/')
+    const surfExtras = surface as unknown as {
+      readonly theme?: unknown
+      readonly sendDataModel?: unknown
+      readonly metadata?: unknown
+    }
+    out.set(
+      id,
+      serializeCanonicalJson({
+        catalogId,
+        rootId: surface.rootId,
+        theme: surfExtras.theme ?? null,
+        sendDataModel: surfExtras.sendDataModel ?? false,
+        metadata: surfExtras.metadata ?? null,
+        components,
+        data: dataRoot ?? null,
+      }),
+    )
+  }
+  return out
+}
+
+function areSurfaceMapsSemanticallyEquivalent(
+  current: MessageProcessor<ReactCatalogComponent>,
+  incomingMessages: readonly AgentToRendererMessage[],
+): boolean {
+  const curSurfaces = current.getSurfaces()
+  const incomingIds = new Set<string>()
+  collectMessageSurfaceIds(incomingMessages, incomingIds)
+  if (incomingIds.size === 0) return false
+  let hasOverlap = false
+  for (const id of curSurfaces.keys()) {
+    if (incomingIds.has(id)) {
+      hasOverlap = true
+      break
+    }
+  }
+  if (!hasOverlap) return false
+  const scratch = new MessageProcessor<ReactCatalogComponent>([...DSH_CLIENT_CATALOGS], undefined, {
+    version: 'v1.0',
+    validationConfig: RELAXED_VALIDATION,
+    reportErrorsOnly: true,
+  })
+  try {
+    scratch.processMessagesWithErrors(incomingMessages as unknown as ProcessableMessage[])
+    const nextMap = serializeProcessorSurfaces(scratch)
+    const curMap = serializeProcessorSurfaces(current)
+    if (nextMap.size === 0 || nextMap.size !== curMap.size) return false
+    for (const [id, nextSig] of nextMap) {
+      if (curMap.get(id) !== nextSig) return false
+    }
+    return true
+  } catch {
+    return false
+  } finally {
+    scratch.dispose()
+  }
 }
 
 export class SurfaceSessionStore {
@@ -595,6 +721,66 @@ export class SurfaceSessionStore {
     { surfaceId: string; timer: ReturnType<typeof setTimeout>; flush: () => void }
   >()
   private readonly lastDraftWriteAt = new Map<string, number>()
+  private readonly seedSecretExact = new Set<string>()
+  private readonly seedSecretSubstrings = new Set<string>()
+  private readonly prevLiveSecretsBySurface = new Map<
+    string,
+    { readonly exact: Set<string>; readonly substrings: Set<string> }
+  >()
+
+  private addBoundedSecret(target: Set<string>, value: string): void {
+    if (target.size >= 256) return
+    target.add(value)
+  }
+
+  private isStrictPrefixOfAny(candidate: string, currentSet: ReadonlySet<string>): boolean {
+    for (const next of currentSet) {
+      if (next.length > candidate.length && next.startsWith(candidate)) return true
+    }
+    return false
+  }
+
+  private trackLiveSurfaceSecrets(
+    surface: SurfaceModel<ReactCatalogComponent>,
+    seedInitial: boolean,
+  ): void {
+    const obscured = collectObscuredPointers(surface, true)
+    if (obscured === null) return
+    const { blockedExact, blockedSubstrings } = collectBlockedSecretValues(surface, obscured)
+    if (seedInitial) {
+      for (const s of blockedExact) this.addBoundedSecret(this.seedSecretExact, s)
+      for (const s of blockedSubstrings) this.addBoundedSecret(this.seedSecretSubstrings, s)
+    } else {
+      const prev = this.prevLiveSecretsBySurface.get(surface.id)
+      if (prev !== undefined) {
+        for (const s of prev.exact) {
+          if (!blockedExact.has(s) && !this.isStrictPrefixOfAny(s, blockedExact)) {
+            this.addBoundedSecret(this.seedSecretExact, s)
+          }
+        }
+        for (const s of prev.substrings) {
+          if (!blockedSubstrings.has(s) && !this.isStrictPrefixOfAny(s, blockedSubstrings)) {
+            this.addBoundedSecret(this.seedSecretSubstrings, s)
+          }
+        }
+      }
+    }
+    this.prevLiveSecretsBySurface.set(surface.id, {
+      exact: blockedExact,
+      substrings: blockedSubstrings,
+    })
+  }
+
+  private recordLiveSurfaceSecrets(): void {
+    const activeIds = new Set<string>()
+    for (const surface of this.processor.getSurfaces().values()) {
+      activeIds.add(surface.id)
+      this.trackLiveSurfaceSecrets(surface, true)
+    }
+    for (const id of [...this.prevLiveSecretsBySurface.keys()]) {
+      if (!activeIds.has(id)) this.prevLiveSecretsBySurface.delete(id)
+    }
+  }
 
   constructor() {
     this.processor = new MessageProcessor<ReactCatalogComponent>(
@@ -620,9 +806,19 @@ export class SurfaceSessionStore {
         this.lastActionAt = now
         this.actionInFlight = true
 
-        const dataModels = readSanitizedDataModels(this.processor, this.visibleSurfaceIds)
+        const dataModels = readSanitizedDataModels(
+          this.processor,
+          this.visibleSurfaceIds,
+          this.seedSecretExact,
+          this.seedSecretSubstrings,
+        )
         const targetSurface = this.processor.getSurfaces().get(action.surfaceId)
-        const cleanAction = sanitizeActionPayloadForSurface(targetSurface, action)
+        const cleanAction = sanitizeActionPayloadForSurface(
+          targetSurface,
+          action,
+          this.seedSecretExact,
+          this.seedSecretSubstrings,
+        )
         try {
           const result = await handler(
             formatActionMessage(cleanAction, dataModels),
@@ -719,7 +915,7 @@ export class SurfaceSessionStore {
         return
       }
       this.lastDraftWriteAt.set(key, Date.now())
-      const obscured = collectObscuredPointers(surface)
+      const obscured = collectObscuredPointers(surface, true)
       if (obscured === null) return
       saveSurfaceDraft(sid, surface.id, fp, rootVal, obscured)
     }
@@ -783,6 +979,7 @@ export class SurfaceSessionStore {
         ) {
           return
         }
+        this.trackLiveSurfaceSecrets(surface, false)
         const sid = this.sessionId
         const fp = this.fingerprint
         if (!sid || !fp || typeof rootVal !== 'object' || rootVal === null) return
@@ -845,6 +1042,10 @@ export class SurfaceSessionStore {
         this.cancelPendingDraftWrites(roId)
       }
     }
+    if (switchingSession) {
+      this.seedSecretExact.clear()
+      this.seedSecretSubstrings.clear()
+    }
     this.streaming = options.streaming
     this.readOnly = options.readOnly
     this.readOnlySurfaceIds = options.readOnlySurfaceIds
@@ -855,62 +1056,78 @@ export class SurfaceSessionStore {
 
     let snapshotChanged = false
     if (!isExtension || messages.length > prevCount) {
-      this.mutatingModel = true
-      try {
-        if (!isExtension) {
-          this.cancelPendingDraftWrites()
-          for (const id of [...this.processor.getSurfaces().keys()]) {
-            this.processor.processMessages({
-              version: '1.0',
-              deleteSurface: { surfaceId: id },
-            } as unknown as ProcessableMessage)
-          }
-          this.appliedCount = 0
-          this._generation += 1
-          this.restoredDraftKeys.clear()
-        }
+      const semanticallyPreserved =
+        !isExtension &&
+        !switchingSession &&
+        prevCount > 0 &&
+        messages.length > 0 &&
+        this.processor.getSurfaces().size > 0 &&
+        areSurfaceMapsSemanticallyEquivalent(this.processor, messages)
 
-        const slice = messages.slice(this.appliedCount)
-        if (slice.length > 0) {
-          const deletedInSlice = new Set<string>()
-          for (const m of slice) {
-            if (typeof m === 'object' && m !== null && 'deleteSurface' in m) {
-              const delId = (m as { deleteSurface?: { surfaceId?: unknown } }).deleteSurface
-                ?.surfaceId
-              if (typeof delId === 'string' && delId !== '') {
-                this.cancelPendingDraftWrites(delId)
-                deletedInSlice.add(delId)
-              }
-            }
-          }
-          if (isExtension && prevCount > 0) {
-            this._generation += 1
-          }
-          this.processor.processMessagesWithErrors(slice as unknown as ProcessableMessage[])
-          if (
-            deletedInSlice.size > 0 &&
-            !options.skipDraftIo &&
-            !options.streaming &&
-            !options.readOnly &&
-            options.sessionId
-          ) {
-            const liveSurfaces = this.processor.getSurfaces()
-            for (const delId of deletedInSlice) {
-              if (!liveSurfaces.has(delId)) {
-                removeSurfaceDraftsBySurface(options.sessionId, delId)
-              }
-            }
-          }
-          this.appliedCount = messages.length
-          this.appliedPrefix = messages
-        } else {
-          this.appliedPrefix = messages
-        }
+      if (semanticallyPreserved) {
+        this.appliedCount = messages.length
+        this.appliedPrefix = messages
         snapshotChanged = this.refreshSurfacesSnapshot()
-      } finally {
-        this.mutatingModel = false
+        this.syncDraftSubscriptions()
+      } else {
+        this.mutatingModel = true
+        try {
+          if (!isExtension) {
+            this.cancelPendingDraftWrites()
+            for (const id of [...this.processor.getSurfaces().keys()]) {
+              this.processor.processMessages({
+                version: '1.0',
+                deleteSurface: { surfaceId: id },
+              } as unknown as ProcessableMessage)
+            }
+            this.appliedCount = 0
+            this._generation += 1
+            this.restoredDraftKeys.clear()
+          }
+
+          const slice = messages.slice(this.appliedCount)
+          if (slice.length > 0) {
+            const deletedInSlice = new Set<string>()
+            for (const m of slice) {
+              if (typeof m === 'object' && m !== null && 'deleteSurface' in m) {
+                const delId = (m as { deleteSurface?: { surfaceId?: unknown } }).deleteSurface
+                  ?.surfaceId
+                if (typeof delId === 'string' && delId !== '') {
+                  this.cancelPendingDraftWrites(delId)
+                  deletedInSlice.add(delId)
+                }
+              }
+            }
+            if (isExtension && prevCount > 0) {
+              this._generation += 1
+            }
+            this.processor.processMessagesWithErrors(slice as unknown as ProcessableMessage[])
+            this.recordLiveSurfaceSecrets()
+            if (
+              deletedInSlice.size > 0 &&
+              !options.skipDraftIo &&
+              !options.streaming &&
+              !options.readOnly &&
+              options.sessionId
+            ) {
+              const liveSurfaces = this.processor.getSurfaces()
+              for (const delId of deletedInSlice) {
+                if (!liveSurfaces.has(delId)) {
+                  removeSurfaceDraftsBySurface(options.sessionId, delId)
+                }
+              }
+            }
+            this.appliedCount = messages.length
+            this.appliedPrefix = messages
+          } else {
+            this.appliedPrefix = messages
+          }
+          snapshotChanged = this.refreshSurfacesSnapshot()
+        } finally {
+          this.mutatingModel = false
+        }
+        this.syncDraftSubscriptions()
       }
-      this.syncDraftSubscriptions()
     }
 
     if (
@@ -936,7 +1153,7 @@ export class SurfaceSessionStore {
           const draft = loadSurfaceDraft(options.sessionId, surface.id, options.fingerprint)
           if (draft !== null && typeof draft === 'object' && !Array.isArray(draft)) {
             try {
-              const obscured = collectObscuredPointers(surface)
+              const obscured = collectObscuredPointers(surface, false)
               if (obscured === null) continue
               const safeDraft = sanitizeDataModel(draft, obscured)
               if (Object.keys(safeDraft).length === 0) continue
@@ -998,6 +1215,7 @@ export const SurfaceGroupView = memo(function SurfaceGroupView({
   readOnlyLabel,
   headerRight,
   variant = 'card',
+  handoffRole,
   onAction,
   openWorkspaceFile,
 }: SurfaceGroupViewProps) {
@@ -1064,27 +1282,13 @@ export const SurfaceGroupView = memo(function SurfaceGroupView({
     return surfaces.filter((s) => visibleSurfaceIds.has(s.id))
   }, [surfaces, visibleSurfaceIds])
 
+  const handoffContext = useMemo<SurfaceChartHandoffContextValue | null>(
+    () => (handoffRole === undefined ? null : { role: handoffRole, sessionId: sessionId ?? '' }),
+    [handoffRole, sessionId],
+  )
+
   const stackRef = useRef<HTMLDivElement | null>(null)
   useStreamingHeightStabilizer(stackRef, Boolean(streaming))
-
-  const setStackInertRef = useCallback(
-    (node: HTMLDivElement | null) => {
-      stackRef.current = node
-      if (node !== null) {
-        ;(node as HTMLDivElement & { inert?: boolean }).inert = Boolean(readOnly)
-      }
-    },
-    [readOnly],
-  )
-
-  const setSubSurfaceInertRef = useCallback(
-    (inert: boolean) => (node: HTMLDivElement | null) => {
-      if (node !== null) {
-        ;(node as HTMLDivElement & { inert?: boolean }).inert = inert
-      }
-    },
-    [],
-  )
 
   const msg = useRuntimeMessages()
   const themeClass = dark ? 'a2ui-dark' : 'a2ui-light'
@@ -1160,98 +1364,104 @@ export const SurfaceGroupView = memo(function SurfaceGroupView({
       <SurfaceActionStatusContext.Provider value={store.getActionStatus}>
         <SurfaceReadOnlyContext.Provider value={Boolean(readOnly)}>
           <SurfaceValidationContext.Provider value={validationContext}>
-            <FileOpenContext.Provider value={streaming || readOnly ? undefined : openWorkspaceFile}>
-              <MarkdownComponentContext.Provider value={HostMarkdown}>
-                <div
-                  ref={setStackInertRef}
-                  className={`${css.surfaceStack}${readOnly ? ` ${css.surfaceStackReadOnly}` : ''}`}
-                >
-                  {shown.length === 0 ? (
-                    streaming ? (
-                      <div className={css.skeletonWrap} data-a2ui-skeleton="" aria-live="polite">
-                        {SKELETON_KPI_ROW}
-                        {SKELETON_CHART}
-                        <span className={css.skeletonHint}>
-                          <DshTextShimmer active={true}>{msg.buildingSurface}</DshTextShimmer>
-                        </span>
-                      </div>
+            <SurfaceChartHandoffContext.Provider value={handoffContext}>
+              <FileOpenContext.Provider
+                value={streaming || readOnly ? undefined : openWorkspaceFile}
+              >
+                <MarkdownComponentContext.Provider value={HostMarkdown}>
+                  <div
+                    ref={stackRef}
+                    className={`${css.surfaceStack}${readOnly ? ` ${css.surfaceStackReadOnly}` : ''}`}
+                  >
+                    {shown.length === 0 ? (
+                      streaming ? (
+                        <div className={css.skeletonWrap} data-a2ui-skeleton="" aria-live="polite">
+                          {SKELETON_KPI_ROW}
+                          {SKELETON_CHART}
+                          <span className={css.skeletonHint}>
+                            <DshTextShimmer active={true}>{msg.buildingSurface}</DshTextShimmer>
+                          </span>
+                        </div>
+                      ) : (
+                        <div className={css.skeleton}>{msg.emptySurface}</div>
+                      )
                     ) : (
-                      <div className={css.skeleton}>{msg.emptySurface}</div>
-                    )
-                  ) : (
-                    shown.map((surface) => {
-                      const partialReadOnly =
-                        !readOnly && Boolean(readOnlySurfaceIds?.has(surface.id))
-                      const effectiveReadOnly = Boolean(readOnly || partialReadOnly)
-                      const effectiveOpener =
-                        streaming || effectiveReadOnly ? undefined : openWorkspaceFile
-                      const subTitle = usePerSurfaceTitles
-                        ? (surfaceTitles?.get(surface.id) ?? null)
-                        : null
-                      const showSubHeader = Boolean(
-                        subTitle || (usePerSurfaceTitles && !streaming && partialReadOnly),
-                      )
-                      const itemClasses = [
-                        usePerSurfaceTitles ? css.subSurfaceItem : '',
-                        partialReadOnly ? css.surfaceStackReadOnly : '',
-                      ]
-                        .filter(Boolean)
-                        .join(' ')
-                      return (
-                        <SurfaceReadOnlyContext.Provider key={surface.id} value={effectiveReadOnly}>
-                          <FileOpenContext.Provider value={effectiveOpener}>
-                            <div
-                              ref={setSubSurfaceInertRef(partialReadOnly)}
-                              className={itemClasses || undefined}
-                              data-surface-id={surface.id}
-                              data-surface-readonly={partialReadOnly ? 'true' : undefined}
-                            >
-                              {showSubHeader ? (
-                                <header
-                                  className={css.subSurfaceHeader}
-                                  data-a2ui-surface-title={surface.id}
-                                >
-                                  {subTitle ? (
-                                    <span className={css.title}>{subTitle}</span>
-                                  ) : (
-                                    <span />
-                                  )}
-                                  {!streaming && partialReadOnly ? (
-                                    <span className={css.badge} data-a2ui-readonly-badge="">
-                                      {readOnlyLabel ?? msg.readOnlySnapshot}
-                                    </span>
-                                  ) : null}
-                                </header>
-                              ) : null}
-                              <SurfaceResetKeyContext.Provider
-                                value={`${storeGeneration}:${streaming ? 1 : 0}`}
+                      shown.map((surface) => {
+                        const partialReadOnly =
+                          !readOnly && Boolean(readOnlySurfaceIds?.has(surface.id))
+                        const effectiveReadOnly = Boolean(readOnly || partialReadOnly)
+                        const effectiveOpener =
+                          streaming || effectiveReadOnly ? undefined : openWorkspaceFile
+                        const subTitle = usePerSurfaceTitles
+                          ? (surfaceTitles?.get(surface.id) ?? null)
+                          : null
+                        const showSubHeader = Boolean(
+                          subTitle || (usePerSurfaceTitles && !streaming && partialReadOnly),
+                        )
+                        const itemClasses = [
+                          usePerSurfaceTitles ? css.subSurfaceItem : '',
+                          partialReadOnly ? css.surfaceStackReadOnly : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' ')
+                        return (
+                          <SurfaceReadOnlyContext.Provider
+                            key={surface.id}
+                            value={effectiveReadOnly}
+                          >
+                            <FileOpenContext.Provider value={effectiveOpener}>
+                              <div
+                                className={itemClasses || undefined}
+                                data-surface-id={surface.id}
+                                data-surface-readonly={partialReadOnly ? 'true' : undefined}
                               >
-                                <ErrorBoundary
-                                  resetKey={`${storeGeneration}:${streaming ? 1 : 0}`}
-                                  label={msg.surfaceRenderFailed(surface.id)}
+                                {showSubHeader ? (
+                                  <header
+                                    className={css.subSurfaceHeader}
+                                    data-a2ui-surface-title={surface.id}
+                                  >
+                                    {subTitle ? (
+                                      <span className={css.title}>{subTitle}</span>
+                                    ) : (
+                                      <span />
+                                    )}
+                                    {!streaming && partialReadOnly ? (
+                                      <span className={css.badge} data-a2ui-readonly-badge="">
+                                        {readOnlyLabel ?? msg.readOnlySnapshot}
+                                      </span>
+                                    ) : null}
+                                  </header>
+                                ) : null}
+                                <SurfaceResetKeyContext.Provider
+                                  value={`${storeGeneration}:${streaming ? 1 : 0}`}
                                 >
-                                  <A2uiSurface surface={surface} />
-                                </ErrorBoundary>
-                              </SurfaceResetKeyContext.Provider>
-                            </div>
-                          </FileOpenContext.Provider>
-                        </SurfaceReadOnlyContext.Provider>
-                      )
-                    })
-                  )}
-                  {streaming && shown.length > 0 ? (
-                    <div
-                      className={css.streamingFoot}
-                      data-a2ui-streaming-foot=""
-                      aria-live="polite"
-                    >
-                      <span className={css.streamingDot} aria-hidden="true" />
-                      <DshTextShimmer active={true}>{msg.streamingSyncing}</DshTextShimmer>
-                    </div>
-                  ) : null}
-                </div>
-              </MarkdownComponentContext.Provider>
-            </FileOpenContext.Provider>
+                                  <ErrorBoundary
+                                    resetKey={`${storeGeneration}:${streaming ? 1 : 0}`}
+                                    label={msg.surfaceRenderFailed(surface.id)}
+                                  >
+                                    <A2uiSurface surface={surface} />
+                                  </ErrorBoundary>
+                                </SurfaceResetKeyContext.Provider>
+                              </div>
+                            </FileOpenContext.Provider>
+                          </SurfaceReadOnlyContext.Provider>
+                        )
+                      })
+                    )}
+                    {streaming && shown.length > 0 ? (
+                      <div
+                        className={css.streamingFoot}
+                        data-a2ui-streaming-foot=""
+                        aria-live="polite"
+                      >
+                        <span className={css.streamingDot} aria-hidden="true" />
+                        <DshTextShimmer active={true}>{msg.streamingSyncing}</DshTextShimmer>
+                      </div>
+                    ) : null}
+                  </div>
+                </MarkdownComponentContext.Provider>
+              </FileOpenContext.Provider>
+            </SurfaceChartHandoffContext.Provider>
           </SurfaceValidationContext.Provider>
         </SurfaceReadOnlyContext.Provider>
       </SurfaceActionStatusContext.Provider>

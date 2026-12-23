@@ -4,7 +4,7 @@ import { useShellMessages } from '../i18n.ts'
 import { LazySurfaceGroupView } from './LazySurfaceGroupView.tsx'
 import type { SurfaceActionCallback } from '../runtime/SurfaceView.tsx'
 import type { ChatExternalStore } from './ToolView.tsx'
-import { resolveTurnTailBatch } from './turn-surfaces.ts'
+import { isTurnOpenInSnapshot, resolveTurnTailBatch } from './turn-surfaces.ts'
 
 export interface TurnTailViewProps {
   readonly turn: {
@@ -35,9 +35,15 @@ export const A2uiTurnTailView = memo(function A2uiTurnTailView({
   const getSnapshot = useCallback(() => chatStore?.getSnapshot(), [chatStore])
   const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
 
-  const batch = useMemo(() => resolveTurnTailBatch(snapshot, turn.turn), [snapshot, turn.turn])
+  const turnOpen =
+    turn.status !== undefined ? turn.status !== 'closed' : isTurnOpenInSnapshot(snapshot, turn.turn)
 
-  if (batch === null || batch.messages.length === 0) return null
+  const batch = useMemo(
+    () => (turnOpen ? null : resolveTurnTailBatch(snapshot, turn.turn)),
+    [snapshot, turn.turn, turnOpen],
+  )
+
+  if (turnOpen || batch === null || batch.messages.length === 0) return null
 
   return (
     <div data-a2ui-turn-tail={turn.turn} data-superseded={batch.superseded || undefined}>
@@ -51,6 +57,7 @@ export const A2uiTurnTailView = memo(function A2uiTurnTailView({
         streaming={false}
         readOnly={batch.allSuperseded}
         readOnlyLabel={msg.readOnlySnapshot}
+        handoffRole="settled"
         onAction={sendAction}
         openWorkspaceFile={openWorkspaceFile}
       />

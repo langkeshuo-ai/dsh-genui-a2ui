@@ -528,7 +528,7 @@ export function apply(ctx: Context, config: Config = {}): void {
             if (arg === 'status') {
               return {
                 kind: 'success',
-                text: sessions.isEnabled(sid) ? msg.enabledStatus : msg.disabledStatus,
+                text: sessions.isEnabled(sid) ? msg.statusEnabled : msg.statusDisabled,
               }
             }
             let next: boolean

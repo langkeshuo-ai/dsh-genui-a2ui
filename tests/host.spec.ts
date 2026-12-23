@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { PendingAskRegistry } from '../src/host/ask-tool.ts'
+import { createAskTool, PendingAskRegistry } from '../src/host/ask-tool.ts'
 import { findDeepestFunctionCallSites } from '../src/host/depth-diagnostics.ts'
 import { createGenerator, SurfaceSessions } from '../src/host/generator.ts'
-import { createRenderTool } from '../src/host/render-tool.ts'
+import { createRenderTool, isSubagentCall, type ToolExec } from '../src/host/render-tool.ts'
 import { A2UI_SYSTEM_GUIDANCE } from '../src/index.ts'
 import { evaluateCalcExpression } from '../src/shared/calc-engine.ts'
 import { A2UI_LIMITS } from '../src/shared/catalog-schema.ts'
@@ -141,7 +141,17 @@ describe('a2ui_render host tool', () => {
     expect(tool.description).toContain('FileTree')
 
     await expect(
-      tool.execute({ ui: 'surface("sub")\nroot = Text("hi")' }, { parentCallId: 'call_parent_1' }),
+      tool.execute(
+        { ui: 'surface("sub")\nroot = Text("hi")' },
+        {
+          agent: {
+            session: {
+              id: 'sess-sub',
+              header: { id: 'sess-sub', origin: 'subagent', delegationDepth: 1 },
+            },
+          },
+        },
+      ),
     ).rejects.toThrow(/subagent/)
 
     const disposedExec = { agent: { session: { id: 'sess-disposed' } } }
@@ -188,7 +198,10 @@ describe('a2ui_render host tool', () => {
       sid,
       'deleteSurface("kv_s")\nsurface("kv_s")\n$/env = [{ key: "DB_TOKEN", value: "tok-999" }]\nroot = Card(KvEditor(items=$/env))',
     )
-    expect(sessions.getSessionRedactionState(sid).obscuredPointers.has('/env/0/value')).toBe(true)
+    const recreatedRedaction = sessions.getSessionRedactionState(sid)
+    expect(recreatedRedaction.kvPointers.has('/env')).toBe(true)
+    expect(recreatedRedaction.obscuredPointers.has('/env/0/value')).toBe(false)
+    expect(recreatedRedaction.secretExact.has('tok-999')).toBe(true)
 
     let deepProto: Record<string, unknown> = Object.defineProperty({}, '__proto__', {
       value: { polluted: true },
@@ -267,5 +280,282 @@ describe('a2ui_render host tool', () => {
     expect(A2UI_SYSTEM_GUIDANCE).toContain(
       'Select(label, options, value=$/str, placeholder?, searchable?)',
     )
+  })
+})
+
+describe('Issue #29: forked, rewind, and side main sessions vs delegated subagents', () => {
+  function asRuntimeExec(raw: unknown): ToolExec {
+    return raw as ToolExec
+  }
+
+  const issue29RenderPayload = {
+    title: 'A2UI 主会话身份核验',
+    ui: 'surface("a2ui-identity-check")\nroot = Callout("主会话展示测试", tone="info")',
+  }
+
+  const allowedMainCases: readonly { label: string; sid: string; exec: ToolExec }[] = [
+    {
+      label: 'fresh top-level session',
+      sid: 'sess-main-fresh',
+      exec: asRuntimeExec({
+        agent: {
+          session: {
+            id: 'sess-main-fresh',
+            header: { id: 'sess-main-fresh', isSeeded: false },
+          },
+        },
+      }),
+    },
+    {
+      label: 'historical ordinary fork',
+      sid: 'sess-fork',
+      exec: asRuntimeExec({
+        agent: {
+          session: {
+            id: 'sess-fork',
+            header: { id: 'sess-fork', parentSession: 'sess-main', isSeeded: true },
+          },
+        },
+      }),
+    },
+    {
+      label: 'modern parentless ordinary fork',
+      sid: 'sess-fork-parentless',
+      exec: asRuntimeExec({
+        agent: {
+          session: {
+            id: 'sess-fork-parentless',
+            header: { id: 'sess-fork-parentless', isSeeded: true },
+          },
+        },
+      }),
+    },
+    {
+      label: 'rewind session',
+      sid: 'sess-rewind',
+      exec: asRuntimeExec({
+        agent: {
+          session: {
+            id: 'sess-rewind',
+            header: {
+              id: 'sess-rewind',
+              parentSession: 'sess-main',
+              origin: 'rewind',
+              isSeeded: true,
+            },
+          },
+        },
+      }),
+    },
+    {
+      label: 'side conversation',
+      sid: 'sess-side',
+      exec: asRuntimeExec({
+        agent: {
+          session: {
+            id: 'sess-side',
+            header: {
+              id: 'sess-side',
+              parentSession: 'sess-main',
+              origin: 'side',
+              isSeeded: true,
+            },
+          },
+        },
+      }),
+    },
+    {
+      label: 'main-session PTC nested call',
+      sid: 'sess-main-ptc',
+      exec: asRuntimeExec({
+        parent: { token: Symbol('ptc'), host: undefined },
+        agent: {
+          session: {
+            id: 'sess-main-ptc',
+            header: { id: 'sess-main-ptc', isSeeded: false },
+          },
+        },
+      }),
+    },
+  ]
+
+  const blockedSubagentCases: readonly { label: string; exec: ToolExec }[] = [
+    {
+      label: 'spawned subagent',
+      exec: asRuntimeExec({
+        agent: {
+          options: { subagentDepth: 1 },
+          session: {
+            id: 'sess-sub-spawned',
+            header: {
+              id: 'sess-sub-spawned',
+              parentSession: 'sess-main',
+              origin: 'subagent',
+              delegationDepth: 1,
+              isSeeded: false,
+            },
+          },
+        },
+      }),
+    },
+    {
+      label: 'fork-backend subagent',
+      exec: asRuntimeExec({
+        agent: {
+          options: { subagentDepth: 1 },
+          session: {
+            id: 'sess-sub-fork',
+            header: {
+              id: 'sess-sub-fork',
+              parentSession: 'sess-main',
+              origin: 'subagent',
+              delegationDepth: 1,
+              isSeeded: true,
+            },
+          },
+        },
+      }),
+    },
+    {
+      label: 'cold-resumed subagent',
+      exec: asRuntimeExec({
+        agent: {
+          options: {},
+          session: {
+            id: 'sess-sub-resumed',
+            header: {
+              id: 'sess-sub-resumed',
+              parentSession: 'sess-main',
+              origin: 'subagent',
+              delegationDepth: 1,
+              isSeeded: false,
+            },
+          },
+        },
+      }),
+    },
+    {
+      label: 'persisted delegationDepth=2 without origin',
+      exec: asRuntimeExec({
+        agent: {
+          session: {
+            id: 'sess-sub-depth2',
+            header: {
+              id: 'sess-sub-depth2',
+              parentSession: 'sess-main',
+              delegationDepth: 2,
+            },
+          },
+        },
+      }),
+    },
+    {
+      label: 'runtime options.subagentDepth=1 without header depth or origin',
+      exec: {
+        agent: {
+          options: { subagentDepth: 1 },
+          session: {
+            id: 'sess-sub-options',
+            header: { id: 'sess-sub-options' },
+          },
+        },
+      },
+    },
+  ]
+
+  it('allows a2ui_render and a2ui_ask for foreground, forked, rewind, side, and PTC sessions while blocking delegated subagents', async () => {
+    const renderTool = createRenderTool(new SurfaceSessions(createGenerator()))
+    const asks = new PendingAskRegistry()
+    const askTool = createAskTool(new SurfaceSessions(createGenerator()), asks)
+    const askPayload = {
+      title: '分叉会话交互确认',
+      ui: 'surface("ask_fork")\nroot = Card(Button(Text("确认"), action=Event("confirm")))',
+    }
+
+    for (const item of allowedMainCases) {
+      const rendered = await renderTool.execute(issue29RenderPayload, item.exec)
+      expect(rendered.status, item.label).toBe('rendered')
+      expect(rendered.title, item.label).toBe('A2UI 主会话身份核验')
+      expect(rendered.surfaceIds, item.label).toEqual(['a2ui-identity-check'])
+
+      const callId = `call_${item.sid}`
+      const pending = askTool.execute(askPayload, { callId, ...item.exec })
+      const settled = asks.settle(item.sid, {
+        callId,
+        action: 'confirm',
+        surfaceId: 'ask_fork',
+      })
+      const result = await pending
+      expect(settled, item.label).toBe(true)
+      expect(result.status, item.label).toBe('answered')
+      expect(result.action, item.label).toBe('confirm')
+    }
+
+    for (const item of blockedSubagentCases) {
+      await expect(renderTool.execute(issue29RenderPayload, item.exec), item.label).rejects.toThrow(
+        /subagent/,
+      )
+      await expect(askTool.execute(askPayload, item.exec), item.label).rejects.toThrow(/subagent/)
+    }
+  })
+
+  it('returns false in isSubagentCall for boundary depths, non-canonical origins, and rejected phantom shapes', () => {
+    const cases: readonly { label: string; exec: ToolExec | undefined }[] = [
+      { label: 'undefined exec', exec: undefined },
+      { label: 'empty exec', exec: {} },
+      {
+        label: 'delegationDepth=0',
+        exec: { agent: { session: { header: { delegationDepth: 0 } } } },
+      },
+      {
+        label: 'delegationDepth=-1',
+        exec: { agent: { session: { header: { delegationDepth: -1 } } } },
+      },
+      {
+        label: 'delegationDepth=0.5',
+        exec: { agent: { session: { header: { delegationDepth: 0.5 } } } },
+      },
+      {
+        label: 'delegationDepth=NaN',
+        exec: { agent: { session: { header: { delegationDepth: Number.NaN } } } },
+      },
+      {
+        label: 'delegationDepth=Infinity',
+        exec: { agent: { session: { header: { delegationDepth: Number.POSITIVE_INFINITY } } } },
+      },
+      { label: 'subagentDepth=0', exec: { agent: { options: { subagentDepth: 0 } } } },
+      { label: 'subagentDepth=-2', exec: { agent: { options: { subagentDepth: -2 } } } },
+      { label: 'subagentDepth=1.5', exec: { agent: { options: { subagentDepth: 1.5 } } } },
+      { label: 'subagentDepth=NaN', exec: { agent: { options: { subagentDepth: Number.NaN } } } },
+      {
+        label: 'origin=SUBAGENT',
+        exec: asRuntimeExec({ agent: { session: { header: { origin: 'SUBAGENT' } } } }),
+      },
+      {
+        label: 'origin=" subagent "',
+        exec: asRuntimeExec({ agent: { session: { header: { origin: ' subagent ' } } } }),
+      },
+      {
+        label: 'origin="  "',
+        exec: asRuntimeExec({ agent: { session: { header: { origin: '  ' } } } }),
+      },
+      {
+        label: 'origin="user"',
+        exec: asRuntimeExec({ agent: { session: { header: { origin: 'user' } } } }),
+      },
+      { label: 'phantom parentCallId', exec: asRuntimeExec({ parentCallId: 'call_rc_1' }) },
+      {
+        label: 'phantom agent.parent and isSubagent',
+        exec: asRuntimeExec({ agent: { parent: {}, isSubagent: true } }),
+      },
+      {
+        label: 'phantom session.origin and parentId',
+        exec: asRuntimeExec({ agent: { session: { origin: 'subagent', parentId: 'sess-main' } } }),
+      },
+    ]
+
+    for (const item of cases) {
+      expect(isSubagentCall(item.exec), item.label).toBe(false)
+    }
   })
 })

@@ -81,7 +81,8 @@ describe('Comprehensive Repo Audit v0.5.5 Regressions (Workstreams A–H)', () =
     expect(msgs.length).toBeGreaterThan(0)
     const redactionState = sessions.getSessionRedactionState('audit-sec-kv')
     expect(redactionState.kvPointers.has('/env')).toBe(true)
-    expect(redactionState.obscuredPointers.has('/env/0/value')).toBe(true)
+    expect(redactionState.obscuredPointers.has('/env/0/value')).toBe(false)
+    expect(redactionState.secretExact.has('sk-live-secret-99999')).toBe(true)
 
     const rootTplObscured = new Set<string>()
     resolveTemplateObscuredPointers(

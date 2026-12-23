@@ -44,8 +44,9 @@ flowchart LR
     T1["idle/closed"] -->|"StreamStart"| T2["streaming (errorTripped=false)"]
     T2 -->|"StreamReject"| T3["rejected (errorTripped=true)"]
     T3 -->|"StreamSelfHeal (gen++)"| T2
-    T2 -->|"CommitAnswer / CommitDock"| T4["partial supersede + dock sync"]
-    T4 -->|"DeleteSurface"| T5["deleted (dockVisible & draft cleared)"]
+    T2 -->|"ToolSettleAnswer"| T4["result_open (ToolView holds answer)"]
+    T4 -->|"CloseAnswerTurn / CommitDock"| T5["closed (TurnTail / Dock visible)"]
+    T5 -->|"DeleteSurface"| T6["deleted (dockVisible & draft cleared)"]
   end
 
   subgraph Stack["OverlayEscapeStack (specs/OverlayEscapeStack.tla)"]
@@ -100,3 +101,10 @@ Following the `v0.5.14` pstack architecture audit:
 1. **Removed vacuous invariants**: Removed `NoSecretLeak` from `AskLifecycle.{tla,cfg}` (where `settledWithSecret` and `redactedOnSettle` updated identically in one atomic branch; payload redaction is verified by unified unit tests and repo-wide `redaction-kv-helper-parity`) and removed `lastAction`-only tautologies `PortalTabKeepsPopoverFocus` and `LocalActionNeverClosesModal` from `OverlayEscapeStack.{tla,cfg}`.
 2. **Strengthened `SurfaceTurnLifecycle.tla`**: Parameterized `SwitchSession(nextStream)` over `{"idle", "streaming"}` to model switching from an editable session directly into a streaming or read-only session (matching the flush-before-cancel fix in `src/client/runtime/SurfaceView.tsx`), verified via scratch mutation testing against `NoCrossSessionDirtyDraft`.
 3. **Locked Sync Matrix paths**: Replaced the deleted `src/client/catalog/P0Widgets.tsx` reference in `.agents/skills/formal-verify/SKILL.md` with current overlay sources and added a path-existence assertion in `tests/formal-specs.spec.ts` so future refactors fail fast on stale formal-spec paths.
+
+## 2026-12-15 Open-Turn Answer Handoff Sync (`result_open`)
+
+Following GitHub issue #31 (`A2uiToolView` -> `A2uiTurnTailView` handoff during `tool/result` -> `turn/end`):
+
+1. **Counterexample-driven spec extension**: Added `streamState = "result_open"`, `pendingAnswer`, `toolViewSurfaces`, `turnTailVisible`, `ToolSettleAnswer`, `MoveAnswerToDock`, and `CloseAnswerTurn` to `specs/SurfaceTurnLifecycle.tla` plus invariants `NoDualAnswerMount` and `NoAnswerBlackoutGap`. Confirmed first with TLC that collapsing `toolViewSurfaces` on `ToolSettleAnswer` violates `NoAnswerBlackoutGap` in 3 states (`Init -> StreamStart -> ToolSettleAnswer`).
+2. **Code + model convergence**: Kept open-turn `placement="answer"` surfaces alive in `src/client/shell/ToolView.tsx` (`live-settled`) until `isTurnClosedForCall` turns `true` or same-turn supersede occurs, gated `src/client/shell/TurnTailView.tsx` off open turns, preserved `SurfaceModel` identity across semantically equivalent streaming/coalesced reconciles in `src/client/runtime/SurfaceView.tsx`, and added layout-synchronous one-shot handoff animation suppression in `src/client/dom-hooks.ts`.

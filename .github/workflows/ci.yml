@@ -45,8 +45,8 @@ jobs:
       - name: Install dependencies from lockfile
         run: npm ci
 
-      - name: Format Check
-        run: npx biome format .
+      - name: Format & Lint Check
+        run: npx biome check --assist-enabled=false .
 
       - name: Lint
         run: npm run lint
@@ -59,6 +59,9 @@ jobs:
 
       - name: Verify 6-Chunk Bundle Budget (Raw + Gzip)
         run: npm run check:bundle
+
+      - name: Verify Unmocked Mermaid Chunk & CSS Allowlist
+        run: npm run check:mermaid
 
       - name: Cache TLA+ TLC Tools
         uses: actions/cache@v6
@@ -78,17 +81,43 @@ jobs:
       - name: Verify npm Tarball Contents
         run: npm pack --dry-run --ignore-scripts
 
+  react19-compat:
+    name: React 19 Host Parity (ubuntu-latest, Node 24)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js 24 LTS
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies from lockfile
+        run: npm ci
+
+      - name: Overlay React 19 (matching DeepSeek Harness host runtime)
+        run: npm install --no-save react@^19.3.1 react-dom@^19.3.1 @types/react@19 @types/react-dom@19
+
+      - name: Typecheck, Build & Test under React 19
+        run: |
+          npm run typecheck
+          npm run build
+          npm test
+
   ci-gate:
     name: CI Gate
     runs-on: ubuntu-latest
-    needs: [verify]
+    needs: [verify, react19-compat]
     if: ${{ always() }}
     steps:
       - name: Verify all matrix jobs succeeded
         env:
           VERIFY_RESULT: ${{ needs.verify.result }}
+          REACT19_RESULT: ${{ needs.react19-compat.result }}
         run: |
-          if [ "${VERIFY_RESULT}" != "success" ]; then
-            echo "::error::verify matrix did not succeed (result: ${VERIFY_RESULT})."
+          if [ "${VERIFY_RESULT}" != "success" ] || [ "${REACT19_RESULT}" != "success" ]; then
+            echo "::error::CI failed (verify=${VERIFY_RESULT}, react19-compat=${REACT19_RESULT})."
             exit 1
           fi

@@ -7,13 +7,15 @@ import {
 } from '../file-opener.tsx'
 import { useShellMessages } from '../i18n.ts'
 import { LazySurfaceGroupView, useLazyStreamingExpress } from './LazySurfaceGroupView.tsx'
-import css from '../SurfaceView.module.css'
+import css from './ShellSurface.module.css'
 import type { SurfaceActionCallback } from '../runtime/SurfaceView.tsx'
 import {
   buildReplayMessagesForSurfaceCall,
   type ChatTargetSnapshot,
   findCallSeq,
+  isTurnClosedForCall,
   parseRenderMeta,
+  resolveDockBatch,
   resolveSupersededSurfaceIdsAfterCall,
 } from './turn-surfaces.ts'
 import { DshAppsIcon, DshDisclosureRow } from '../ui/primitives.tsx'
@@ -52,6 +54,7 @@ export interface A2uiToolViewProps extends ToolViewOwnerProps {
 }
 
 const NOOP_SUBSCRIBE = () => () => {}
+const CLOSED_ANSWER_SNAPSHOT = Symbol('closed-answer')
 const APPS_ICON_14 = <DshAppsIcon size={14} />
 
 export const A2uiToolView = memo(function A2uiToolView({
@@ -96,22 +99,28 @@ export const A2uiToolView = memo(function A2uiToolView({
   )
 
   const placement = settledMeta?.placement ?? argPlacement
-
-  const needsChatReplay = useMemo(() => {
-    if (phase !== 'result') return true
-    return settledMeta !== null && placement === 'inline'
-  }, [phase, settledMeta, placement])
+  const isAnswerResult =
+    phase === 'result' && placement === 'answer' && settledMeta !== null && chatStore !== undefined
+  const watchChat =
+    phase !== 'result' || (settledMeta !== null && placement === 'inline') || isAnswerResult
 
   const subscribe = useCallback(
     (listener: () => void) =>
-      needsChatReplay && chatStore ? chatStore.subscribe(listener) : NOOP_SUBSCRIBE(),
-    [chatStore, needsChatReplay],
+      watchChat && chatStore ? chatStore.subscribe(listener) : NOOP_SUBSCRIBE(),
+    [chatStore, watchChat],
   )
-  const getSnapshot = useCallback(
-    () => (needsChatReplay ? chatStore?.getSnapshot() : undefined),
-    [chatStore, needsChatReplay],
-  )
-  const chatSnapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+  const getSnapshot = useCallback(():
+    | ChatTargetSnapshot
+    | typeof CLOSED_ANSWER_SNAPSHOT
+    | undefined => {
+    if (!watchChat || !chatStore) return undefined
+    const snap = chatStore.getSnapshot()
+    if (isAnswerResult && isTurnClosedForCall(snap, callId)) return CLOSED_ANSWER_SNAPSHOT
+    return snap
+  }, [callId, chatStore, isAnswerResult, watchChat])
+  const rawChatSnapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+  const turnClosed = isAnswerResult && rawChatSnapshot === CLOSED_ANSWER_SNAPSHOT
+  const chatSnapshot = rawChatSnapshot === CLOSED_ANSWER_SNAPSHOT ? undefined : rawChatSnapshot
 
   const streamingSnapshot = useLazyStreamingExpress(
     phase !== 'result',
@@ -132,7 +141,41 @@ export const A2uiToolView = memo(function A2uiToolView({
 
   const callSeq = useMemo(() => findCallSeq(chatSnapshot, callId), [chatSnapshot, callId])
 
+  const msg = useShellMessages()
+  const title = settledMeta?.title ?? argTitle ?? 'A2UI'
+
+  const supersededIds = useMemo(() => {
+    if (phase !== 'result' || settledMeta === null) return undefined
+    if (placement === 'inline' || (isAnswerResult && !turnClosed)) {
+      return resolveSupersededSurfaceIdsAfterCall(chatSnapshot, settledMeta.surfaceIds, callSeq)
+    }
+    return undefined
+  }, [callSeq, chatSnapshot, isAnswerResult, phase, placement, settledMeta, turnClosed])
+
+  const answerActiveVisibleIds = useMemo(() => {
+    if (!isAnswerResult || turnClosed || settledMeta === null) return undefined
+    const dockedIds = resolveDockBatch(chatSnapshot)?.visibleSurfaceIds
+    const hasFilter =
+      (supersededIds !== undefined && supersededIds.size > 0) ||
+      (dockedIds !== undefined && dockedIds.size > 0)
+    if (!hasFilter) return settledVisibleIds
+    const remaining = settledMeta.surfaceIds.filter(
+      (id) => !supersededIds?.has(id) && !dockedIds?.has(id),
+    )
+    return remaining.length > 0 ? new Set(remaining) : undefined
+  }, [chatSnapshot, isAnswerResult, settledMeta, settledVisibleIds, supersededIds, turnClosed])
+
+  const keepAnswerPreviewAlive =
+    answerActiveVisibleIds !== undefined && answerActiveVisibleIds.size > 0
+
+  const needsLiveMessages =
+    phase !== 'result' ||
+    chatStore === undefined ||
+    placement === 'inline' ||
+    keepAnswerPreviewAlive
+
   const liveMessages = useMemo(() => {
+    if (!needsLiveMessages) return []
     if (settledMeta !== null) {
       return buildReplayMessagesForSurfaceCall(
         chatSnapshot,
@@ -150,18 +193,7 @@ export const A2uiToolView = memo(function A2uiToolView({
       )
     }
     return []
-  }, [callSeq, chatSnapshot, phase, settledMeta, streamingSnapshot])
-
-  const msg = useShellMessages()
-  const title = settledMeta?.title ?? argTitle ?? 'A2UI'
-
-  const inlineSupersededIds = useMemo(
-    () =>
-      placement === 'inline' && phase === 'result' && settledMeta !== null
-        ? resolveSupersededSurfaceIdsAfterCall(chatSnapshot, settledMeta.surfaceIds, callSeq)
-        : undefined,
-    [callSeq, chatSnapshot, phase, placement, settledMeta],
-  )
+  }, [callSeq, chatSnapshot, needsLiveMessages, phase, settledMeta, streamingSnapshot])
 
   if (phase === 'result' && block.isError) {
     const stopped = block.error?.code === 'interrupted'
@@ -231,9 +263,9 @@ export const A2uiToolView = memo(function A2uiToolView({
 
   if (placement === 'inline' && phase === 'result' && settledMeta !== null) {
     const allInlineSuperseded =
-      inlineSupersededIds !== undefined &&
+      supersededIds !== undefined &&
       settledMeta.surfaceIds.length > 0 &&
-      settledMeta.surfaceIds.every((id) => inlineSupersededIds.has(id))
+      settledMeta.surfaceIds.every((id) => supersededIds.has(id))
     return (
       <div
         data-tool="a2ui_render"
@@ -263,9 +295,7 @@ export const A2uiToolView = memo(function A2uiToolView({
             variant="bare"
             streaming={false}
             readOnly={allInlineSuperseded}
-            readOnlySurfaceIds={
-              inlineSupersededIds && inlineSupersededIds.size > 0 ? inlineSupersededIds : undefined
-            }
+            readOnlySurfaceIds={supersededIds && supersededIds.size > 0 ? supersededIds : undefined}
             onAction={sendAction}
             openWorkspaceFile={effectiveOpenFile}
           />
@@ -274,7 +304,7 @@ export const A2uiToolView = memo(function A2uiToolView({
     )
   }
 
-  if (phase !== 'result' || chatStore === undefined) {
+  if (phase !== 'result' || chatStore === undefined || keepAnswerPreviewAlive) {
     return (
       <div
         data-tool="a2ui_render"
@@ -283,11 +313,18 @@ export const A2uiToolView = memo(function A2uiToolView({
       >
         <LazySurfaceGroupView
           messages={liveMessages}
-          visibleSurfaceIds={phase !== 'result' ? visibleIds : settledVisibleIds}
+          visibleSurfaceIds={
+            phase !== 'result'
+              ? visibleIds
+              : keepAnswerPreviewAlive
+                ? answerActiveVisibleIds
+                : settledVisibleIds
+          }
           title={title}
           sessionId={sessionId}
           streaming={phase !== 'result'}
           readOnly={phase !== 'result'}
+          handoffRole={placement === 'answer' && chatStore !== undefined ? 'preview' : undefined}
           onAction={sendAction}
           openWorkspaceFile={effectiveOpenFile}
         />

@@ -237,6 +237,7 @@ export const DshImageCompareImpl = defineComponent<{
   weight?: number
 }>(ImageCompareApi, function DshImageCompare({ props }) {
   const msg = useRuntimeMessages()
+  const readOnly = useContext(SurfaceReadOnlyContext)
   const initialPos = clampImageComparePosition(props.initialPosition)
   const stageRef = useRef<HTMLDivElement | null>(null)
   const draggingRef = useRef(false)
@@ -293,12 +294,13 @@ export const DshImageCompareImpl = defineComponent<{
         className={css.imageCompareStage}
         style={{ minHeight: height }}
         onPointerDown={(e) => {
+          if (readOnly) return
           draggingRef.current = true
           e.currentTarget.setPointerCapture?.(e.pointerId)
           updatePosFromClientX(e.clientX)
         }}
         onPointerMove={(e) => {
-          if (!draggingRef.current) return
+          if (readOnly || !draggingRef.current) return
           updatePosFromClientX(e.clientX)
         }}
         onPointerUp={(e) => {
@@ -349,9 +351,11 @@ export const DshImageCompareImpl = defineComponent<{
           min={0}
           max={100}
           value={pos}
+          disabled={readOnly}
           aria-label={msg.imageCompareSliderAria}
           className={css.imageCompareRange}
           onChange={(e) => {
+            if (readOnly) return
             setPos(clampImageComparePosition(e.target.value))
           }}
         />

@@ -6,6 +6,7 @@ import {
   type ChatTargetSnapshot,
   findCallSeq,
   isTurnClosedForCall,
+  isTurnOpenInSnapshot,
   parseAskMeta,
   parseRenderMeta,
   resolveActiveAskCall,
@@ -673,6 +674,9 @@ describe('turn-surfaces projection', () => {
     }
 
     expect(isTurnClosedForCall(closedAndInterruptedSnap, 'call_rc_closed:ptc:1')).toBe(true)
+    expect(isTurnClosedForCall(closedAndInterruptedSnap, 'call_rc_closed:ptc:1')).toBe(true)
+    expect(isTurnOpenInSnapshot(closedAndInterruptedSnap, 4)).toBe(false)
+    expect(isTurnOpenInSnapshot(closedAndInterruptedSnap, 5)).toBe(true)
     expect(findCallSeq(closedAndInterruptedSnap, 'call_rc_closed:ptc:1')).toBe(62)
     expect(resolveActiveAskCall(closedAndInterruptedSnap)).toBeNull()
   })

@@ -391,6 +391,8 @@ function touchMapLru<K, V>(map: Map<K, V>, key: K, value: V, limit: number): voi
 interface SurfaceRedactionRecord {
   readonly obscuredPointers: Set<string>
   readonly kvPointers: Set<string>
+  readonly secretExact: Set<string>
+  readonly secretSubstrings: Set<string>
   readonly componentsById: Map<string, Record<string, unknown>>
 }
 
@@ -440,6 +442,8 @@ export class SurfaceSessions {
         rec = {
           obscuredPointers: new Set<string>(),
           kvPointers: new Set<string>(),
+          secretExact: new Set<string>(),
+          secretSubstrings: new Set<string>(),
           componentsById: new Map<string, Record<string, unknown>>(),
         }
         bySurface.set(surfaceId, rec)
@@ -464,7 +468,14 @@ export class SurfaceSessions {
     const ingestDataModel = (surfaceId: string, dmPath: string, dmValue: unknown) => {
       const rec = bySurface.get(surfaceId)
       if (!rec || rec.kvPointers.size === 0) return
-      collectKvSecretsForDataModelUpdate(dmPath, dmValue, rec.kvPointers, rec.obscuredPointers)
+      collectKvSecretsForDataModelUpdate(
+        dmPath,
+        dmValue,
+        rec.kvPointers,
+        rec.obscuredPointers,
+        rec.secretExact,
+        rec.secretSubstrings,
+      )
     }
     const collectKvPointersInto = (list: unknown, target: Set<string>) => {
       if (!Array.isArray(list)) return
@@ -563,13 +574,19 @@ export class SurfaceSessions {
   ): {
     obscuredPointers: Set<string>
     kvPointers: Set<string>
+    secretExact: Set<string>
+    secretSubstrings: Set<string>
     components: Record<string, unknown>[]
   } {
     const obscuredPointers = new Set<string>()
     const kvPointers = new Set<string>()
+    const secretExact = new Set<string>()
+    const secretSubstrings = new Set<string>()
     const components: Record<string, unknown>[] = []
     const bySurface = this.redactionBySession.get(sessionId)
-    if (!bySurface) return { obscuredPointers, kvPointers, components }
+    if (!bySurface) {
+      return { obscuredPointers, kvPointers, secretExact, secretSubstrings, components }
+    }
     const targetIds =
       surfaceIds !== undefined && surfaceIds.length > 0 ? surfaceIds : [...bySurface.keys()]
     for (const sid of targetIds) {
@@ -577,9 +594,11 @@ export class SurfaceSessions {
       if (!rec) continue
       for (const p of rec.obscuredPointers) obscuredPointers.add(p)
       for (const k of rec.kvPointers) kvPointers.add(k)
+      for (const s of rec.secretExact) secretExact.add(s)
+      for (const s of rec.secretSubstrings) secretSubstrings.add(s)
       for (const c of rec.componentsById.values()) components.push(c)
     }
-    return { obscuredPointers, kvPointers, components }
+    return { obscuredPointers, kvPointers, secretExact, secretSubstrings, components }
   }
 
   rawPromptSnippet(): string {

@@ -14,6 +14,7 @@ import {
   RequiredApi,
 } from '@a2ui/web_core/v1_0'
 import { evaluateCalcExpression } from '../../shared/calc-engine.ts'
+import { normalizeFiniteNumber, parseHumanNumber } from '../../shared/number-parse.ts'
 import {
   AvgApi,
   CalcApi,
@@ -123,11 +124,8 @@ export function extractNumericValues(
     if (parsed !== null) {
       nums.push(parsed)
     } else if (typeof candidate === 'string') {
-      const cleaned = candidate.replace(/,/g, '').trim()
-      if (cleaned !== '') {
-        const num = Number(cleaned)
-        if (Number.isFinite(num)) nums.push(num)
-      }
+      const num = parseHumanNumber(candidate)
+      if (num !== null) nums.push(num)
     }
   }
   return nums
@@ -143,7 +141,7 @@ export function computeArraySum(
   for (const n of extractNumericValues(items, field, filterField, filterValue)) {
     total += n
   }
-  return total === 0 ? 0 : Number(total.toPrecision(12))
+  return normalizeFiniteNumber(total)
 }
 
 export function computeArrayAvg(
@@ -156,8 +154,7 @@ export function computeArrayAvg(
   if (nums.length === 0) return 0
   let total = 0
   for (const n of nums) total += n
-  const avg = total / nums.length
-  return avg === 0 ? 0 : Number(avg.toPrecision(12))
+  return normalizeFiniteNumber(total / nums.length)
 }
 
 export function computeArrayCount(
@@ -180,7 +177,7 @@ export function computeArrayMin(
   for (let i = 1; i < nums.length; i++) {
     if (nums[i]! < best) best = nums[i]!
   }
-  return best === 0 ? 0 : Number(best.toPrecision(12))
+  return normalizeFiniteNumber(best)
 }
 
 export function computeArrayMax(
@@ -195,18 +192,12 @@ export function computeArrayMax(
   for (let i = 1; i < nums.length; i++) {
     if (nums[i]! > best) best = nums[i]!
   }
-  return best === 0 ? 0 : Number(best.toPrecision(12))
+  return normalizeFiniteNumber(best)
 }
 
 export function coerceFiniteNumber(input: unknown, fallback = 0): number {
-  if (typeof input === 'number') return Number.isFinite(input) ? input : fallback
-  if (typeof input === 'string') {
-    const cleaned = input.replace(/,/g, '').trim()
-    if (cleaned === '') return fallback
-    const parsed = Number(cleaned)
-    return Number.isFinite(parsed) ? parsed : fallback
-  }
-  return fallback
+  const parsed = parseHumanNumber(input)
+  return parsed !== null ? parsed : fallback
 }
 
 export function computeCalc(expr: unknown, vars?: unknown, decimals?: unknown): number {

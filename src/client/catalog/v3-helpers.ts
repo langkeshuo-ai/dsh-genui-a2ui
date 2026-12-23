@@ -1,4 +1,5 @@
 import { isDangerousObjectKey } from '../../shared/constants.ts'
+import { formatHighPrecisionBelowHundred, parseHumanNumber } from '../../shared/number-parse.ts'
 
 export function makeUniqueIdFactory(sep = '_'): (rawId: string) => string {
   const seen = new Map<string, number>()
@@ -528,26 +529,28 @@ export interface MetricRingGeometry {
   readonly stackUnit: boolean
 }
 
-function formatHighPrecisionBelowHundred(val: number): string {
-  const d3 = Number(val.toFixed(3))
-  if (d3 < 100) return d3.toString()
-  const d4 = Number(val.toFixed(4))
-  if (d4 < 100) return d4.toString()
-  return (Math.floor(val * 10_000) / 10_000).toString()
-}
-
 const VALID_RING_TONES = new Set<MetricRingTone>(['brand', 'success', 'warning', 'danger'])
 
 function parseMetricRingNumber(raw: unknown): number {
-  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : 0
-  if (typeof raw === 'string') {
-    const cleaned = raw.replace(/[%,\s]/g, '').trim()
-    if (cleaned === '') return 0
-    const parsed = Number(cleaned)
-    return Number.isFinite(parsed) ? parsed : 0
+  const parsed = parseHumanNumber(raw)
+  return parsed !== null ? parsed : 0
+}
+
+function estimateRingEmUnits(text: string): number {
+  let em = 0
+  for (const ch of text) {
+    em += (ch.codePointAt(0) ?? 0) > 0xff ? 1.05 : ch === '.' ? 0.34 : 0.68
   }
-  const num = Number(raw)
-  return Number.isFinite(num) ? num : 0
+  return em
+}
+
+function formatCompactRingMagnitude(value: number): string {
+  const abs = Math.abs(value)
+  if (abs >= 1e12) return `${Number((value / 1e12).toFixed(1))}T`
+  if (abs >= 1e9) return `${Number((value / 1e9).toFixed(1))}B`
+  if (abs >= 1e6) return `${Number((value / 1e6).toFixed(1))}M`
+  if (abs >= 1e4) return `${Number((value / 1e3).toFixed(1))}K`
+  return String(value)
 }
 
 export function computeMetricRingGeometry(params: {
@@ -574,9 +577,9 @@ export function computeMetricRingGeometry(params: {
   const dashOffset = circumference * (1 - clampedRatio)
 
   const absVal = Math.abs(safeVal)
-  const displayNumber = Number.isInteger(safeVal)
+  let displayNumber = Number.isInteger(safeVal)
     ? String(safeVal)
-    : safeVal > 99.9 && safeVal < 100
+    : absVal > 99.9 && absVal < 100
       ? formatHighPrecisionBelowHundred(safeVal)
       : absVal > 0 && absVal < 0.1
         ? Number(safeVal.toFixed(4)).toString()
@@ -584,9 +587,10 @@ export function computeMetricRingGeometry(params: {
 
   const resolvedUnit = params.unit !== undefined ? params.unit : max === 100 ? '%' : ''
   const innerClearDiameter = Math.max(26, radius * 2 - strokeWidth - 10)
-  let numEmUnits = 0
-  for (const ch of displayNumber) {
-    numEmUnits += (ch.codePointAt(0) ?? 0) > 0xff ? 1.05 : ch === '.' ? 0.34 : 0.68
+  let numEmUnits = estimateRingEmUnits(displayNumber)
+  if (absVal >= 1e4 && numEmUnits * 6.6 > innerClearDiameter) {
+    displayNumber = formatCompactRingMagnitude(safeVal)
+    numEmUnits = estimateRingEmUnits(displayNumber)
   }
   let unitEmUnits = 0
   for (const ch of resolvedUnit) {

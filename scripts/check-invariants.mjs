@@ -1283,6 +1283,45 @@ export function checkTsInvariants(source, relPath) {
     }
 
     if (
+      isClientFile &&
+      ts.isJsxOpeningLikeElement(node) &&
+      /^(?:input|textarea|DshInput|DshTextarea)$/.test(node.tagName.getText(sf))
+    ) {
+      for (const attr of node.attributes.properties) {
+        if (!ts.isJsxAttribute(attr)) continue
+        if (attr.name.getText(sf) !== 'onKeyDown' || !attr.initializer) continue
+        const body = attr.initializer.getText(sf)
+        if (
+          /['"](?:Enter|Escape|ArrowUp|ArrowDown)['"]/.test(body) &&
+          !/isImeComposingEvent|\bisComposing\b/.test(body)
+        ) {
+          report(
+            'ime-composition-guard',
+            attr,
+            'Text input onKeyDown handlers acting on Enter/Escape/Arrow keys must guard IME composition via isImeComposingEvent(e).',
+          )
+        }
+      }
+    }
+
+    if (
+      relPath === 'src/client/dom-hooks.ts' &&
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.name.text === 'dispatchTopEscape' &&
+      node.initializer
+    ) {
+      const body = node.initializer.getText(sf)
+      if (!/isImeComposingEvent|\bisComposing\b/.test(body)) {
+        report(
+          'ime-composition-guard',
+          node,
+          'Global Escape dispatcher must guard IME composition via isImeComposingEvent(e).',
+        )
+      }
+    }
+
+    if (
       relPath.startsWith('src/') &&
       ts.isBinaryExpression(node) &&
       node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken &&
@@ -1460,31 +1499,38 @@ export function checkLocaleParity(rootDir) {
   return violations
 }
 
-export function checkCssModuleKeyExists(tsxSource, cssSource, relPath) {
+export function checkCssModuleKeyExists(tsxSource, cssSource, relPath, targetVar) {
   const violations = []
-  const imp = /import\s+([A-Za-z_$][A-Za-z0-9_$]*)\s+from\s+['"][^'"]+\.module\.css['"]/.exec(
-    tsxSource,
-  )
-  if (!imp) return violations
-  const cssVar = imp[1]
+  const vars = targetVar
+    ? [targetVar]
+    : [
+        ...tsxSource.matchAll(
+          /import\s+([A-Za-z_$][A-Za-z0-9_$]*)\s+from\s+['"][^'"]+\.module\.css['"]/g,
+        ),
+      ]
+        .map((m) => m[1])
+        .filter(Boolean)
+  if (vars.length === 0) return violations
   const defined = new Set()
   for (const m of cssSource.matchAll(/\.([A-Za-z_][A-Za-z0-9_-]*)/g)) {
     if (m[1]) defined.add(m[1])
   }
-  const refRe = new RegExp(`(?<![.\\w$])${cssVar}\\.([A-Za-z_][A-Za-z0-9_-]*)`, 'g')
-  let rm = refRe.exec(tsxSource)
-  while (rm !== null) {
-    const key = rm[1]
-    if (key && !defined.has(key)) {
-      const line = tsxSource.slice(0, rm.index).split('\n').length
-      violations.push({
-        rule: 'css-module-key-exists',
-        file: relPath,
-        line,
-        message: `${cssVar}.${key} does not match any class defined in the imported CSS module.`,
-      })
+  for (const cssVar of vars) {
+    const refRe = new RegExp(`(?<![.\\w$])${cssVar}\\.([A-Za-z_][A-Za-z0-9_-]*)`, 'g')
+    let rm = refRe.exec(tsxSource)
+    while (rm !== null) {
+      const key = rm[1]
+      if (key && !defined.has(key)) {
+        const line = tsxSource.slice(0, rm.index).split('\n').length
+        violations.push({
+          rule: 'css-module-key-exists',
+          file: relPath,
+          line,
+          message: `${cssVar}.${key} does not match any class defined in the imported CSS module.`,
+        })
+      }
+      rm = refRe.exec(tsxSource)
     }
-    rm = refRe.exec(tsxSource)
   }
   return violations
 }
@@ -1542,18 +1588,20 @@ export function runAllInvariantChecks(rootDir) {
     violations.push(...checkTsInvariants(src, rel))
     violations.push(...checkModuleMaxLines(src, rel))
     if (rel.endsWith('.tsx')) {
-      const imp = /import\s+[A-Za-z_$][A-Za-z0-9_$]*\s+from\s+['"]([^'"]+\.module\.css)['"]/.exec(
-        src,
-      )
-      if (imp?.[1]) {
-        const cssAbs = resolve(dirname(abs), imp[1])
+      for (const imp of src.matchAll(
+        /import\s+([A-Za-z_$][A-Za-z0-9_$]*)\s+from\s+['"]([^'"]+\.module\.css)['"]/g,
+      )) {
+        const cssVar = imp[1]
+        const cssRel = imp[2]
+        if (!cssVar || !cssRel) continue
+        const cssAbs = resolve(dirname(abs), cssRel)
         if (existsSync(cssAbs)) {
           let cssSrc = cssCache.get(cssAbs)
           if (cssSrc === undefined) {
             cssSrc = readExpandedCss(cssAbs)
             cssCache.set(cssAbs, cssSrc)
           }
-          violations.push(...checkCssModuleKeyExists(src, cssSrc, rel))
+          violations.push(...checkCssModuleKeyExists(src, cssSrc, rel, cssVar))
         }
       }
     }
@@ -1586,7 +1634,7 @@ function runCli() {
     process.exit(1)
   }
   console.log(
-    `[check-invariants] OK: 39 architectural invariant rules verified across ${report.filesScanned} source/CSS file(s) and locale tables.`,
+    `[check-invariants] OK: 40 architectural invariant rules verified across ${report.filesScanned} source/CSS file(s) and locale tables.`,
   )
 }
 

@@ -37,6 +37,7 @@ import { A2uiTurnTailView } from './shell/TurnTailView.tsx'
 import {
   a2uiSurfaceEventMatchers,
   a2uiSurfaceNodeDefinition,
+  isA2uiStatusReadOnlyText,
   isChatTimelineActive,
   parseA2uiEnabledFromStatusText,
   resolveLatestA2uiCommandState,
@@ -377,7 +378,7 @@ export function apply(ctx: Context, config: ClientConfig = {}): void {
         const text = typeof result?.text === 'string' ? result.text.trim() : ''
         if (text === '') return
         const snapshot = resolveChatStore(host, sessionId)?.getSnapshot()
-        if (result?.kind === 'success') {
+        if (result?.kind === 'success' && !isA2uiStatusReadOnlyText(text)) {
           const parsedEnabled = parseA2uiEnabledFromStatusText(text)
           if (parsedEnabled !== null) {
             const latestSeq = resolveLatestA2uiCommandState(snapshot)?.seq

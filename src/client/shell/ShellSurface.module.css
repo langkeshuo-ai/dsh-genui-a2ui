@@ -1,0 +1,100 @@
+:global(.a2ui-dark) {
+  color-scheme: dark;
+}
+
+:global(.a2ui-light) {
+  color-scheme: light;
+}
+
+.badgeAccent {
+  flex: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: var(--dsw-radius-sm, 4px);
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary, #4d6bfe) 14%, transparent);
+  color: var(--dsw-alias-brand-primary, #4d6bfe);
+}
+
+@keyframes a2uiShimmerSweep {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.skeletonWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 0 2px;
+}
+
+.skeletonBlock {
+  height: 52px;
+  border-radius: var(--dsw-radius-md, 8px);
+  background: linear-gradient(
+    90deg,
+    var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.08)) 25%,
+    color-mix(
+        in srgb,
+        var(--dsw-alias-brand-primary, #4d6bfe) 10%,
+        var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.14))
+      )
+      50%,
+    var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.08)) 75%
+  );
+  background-size: 200% 100%;
+  animation: a2uiShimmerSweep 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeletonBlock {
+    animation: none;
+  }
+}
+
+.rowSummary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: 8px;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 12px;
+  color: inherit;
+}
+
+.rowTitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reason {
+  margin: 8px 0 4px;
+  padding: 10px 12px;
+  border-radius: var(--dsw-radius-md, 8px);
+  background: var(--dsw-alias-bg-layer-1, rgba(128, 128, 128, 0.08));
+  color: var(--dsw-alias-label-secondary, light-dark(#646a73, #9ca3af));
+  font-family: var(--dsw-font-family-mono, ui-monospace, monospace);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.inspectBtn {
+  background: none;
+  border: none;
+  padding: 2px 0;
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  color: var(--dsw-alias-link, #4d6bfe);
+  cursor: pointer;
+}
