@@ -271,6 +271,23 @@ node scripts/dev-env.mjs setup
 node scripts/dev-env.mjs serve
 ```
 
+### 低核机器（4 核 / 32 GB）跑全量测试
+
+`npm test` 默认按文件并行，一次性会拉起 50 个以上的 vitest worker；在 4 核机器上，重负载的 ECharts 渲染与流式重放用例会因 CPU 争抢触发 5s / 20s 的超时而误报（用例本身没有断言失败）。本地验证建议：
+
+```bash
+# 串行跑文件，最稳，但最慢
+npm test -- --no-file-parallelism
+
+# 折中：限制并发 worker 数
+npm test -- --maxWorkers=2
+
+# 只跑单个重负载用例时，放宽该文件超时
+npx vitest run tests/echarts-svg-whitebox.spec.ts --testTimeout=120000
+```
+
+CI 或 8 核以上的机器直接 `npm test` 即可。判断是否真失败看报错类型：`TestTimeoutError` 在低核机器上多为资源争抢，`AssertionError` 才是真问题。
+
 ### 核心源码目录说明
 
 - `src/index.ts` —— Host 端 Cordis 插件入口（注册工具、4 域分域 Skill、命令与系统提示词切片）
