@@ -3,7 +3,7 @@
 **简体中文** | [English](./README.en.md) | [开发与架构文档](./docs/DEVELOPMENT.zh-CN.md)
 
 > [!IMPORTANT]
-> **这是一个自建 fork**，不是官方发布版。基于 [Geekhyt/dsh-genui-a2ui](https://github.com/Geekhyt/dsh-genui-a2ui)（MIT 许可）v0.5.16，额外合并了自研的 **arch-graph 架构图围栏渲染器**。安装与构建说明见下方「本 fork 新增：arch-graph 架构图围栏」与「给本仓库开发者的同步指南」。感谢上游作者 Geekhyt 及所有贡献者。
+> **这是一个自建 fork**，不是官方发布版。基于 [Geekhyt/dsh-genui-a2ui](https://github.com/Geekhyt/dsh-genui-a2ui)（MIT 许可）**v0.5.22（2026-12-29 同步）**，额外合并了自研的 **arch-graph 架构图围栏渲染器**。安装与构建说明见下方「本 fork 新增：arch-graph 架构图围栏」与「给本仓库开发者的同步指南」；当前版本、更新日期与门禁规则见 [Fork 维护、门禁与更新记录](./docs/FORK-MAINTENANCE.md)。感谢上游作者 Geekhyt 及所有贡献者。
 
 [![CI](https://github.com/Geekhyt/dsh-genui-a2ui/actions/workflows/ci.yml/badge.svg)](https://github.com/Geekhyt/dsh-genui-a2ui/actions/workflows/ci.yml) [![npm version](https://img.shields.io/npm/v/dsh-genui-a2ui.svg)](https://www.npmjs.com/package/dsh-genui-a2ui) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE) [![Protocol: A2UI 1.0](https://img.shields.io/badge/Protocol-A2UI%201.0-10b981.svg)](https://github.com/google/A2UI) [![DSH: >= 0.2.0](https://img.shields.io/badge/DeepSeek%20Harness-%3E%3D%200.2.0-4f46e5.svg)](./package.json)
 
@@ -239,7 +239,7 @@ dsh plugin --profile desktop add file:<打包出的 tgz 绝对路径>
 
 ## 给本仓库开发者的同步指南
 
-> 完整可照抄的流程（逐条命令 + 每步判断依据 + arch-graph 在位自检清单 + 测试假失败甄别）见 [同步上游更新标准流程](./docs/SYNC-UPSTREAM.zh-CN.md)。下面只是速览。
+> 完整可照抄的流程（逐条命令 + 每步判断依据 + arch-graph 在位自检清单 + 测试假失败甄别）见 [同步上游更新标准流程](./docs/SYNC-UPSTREAM.zh-CN.md)。当前 fork 状态、更新日期、门禁清单与后续维护规则见 [Fork 维护、门禁与更新记录](./docs/FORK-MAINTENANCE.md)。下面只是速览。
 
 本仓库 remote 布局：`origin` = 本 fork，`upstream` = [Geekhyt/dsh-genui-a2ui](https://github.com/Geekhyt/dsh-genui-a2ui)。
 
@@ -259,11 +259,12 @@ npm pack --pack-destination <稳定产物目录>
 # DSH 内：remove_bundle dsh-genui-a2ui → install_bundle file:<tgz 绝对路径> → 重启 DSH
 ```
 
-硬门禁提醒：冷启动块 `lib/client.js` 有 85 KB 原始体积红线（`.bundle-budget.json` 棘轮）。**新增冷启动代码前先考虑放进懒加载的 runtime 块**（`src/client/runtime/`，经 `src/client/chunks/runtime-chunk.ts` 出口暴露，shell 层只留加载壳），否则构建会被预算门禁直接拒绝。
+硬门禁提醒：冷启动块 `lib/client.js` 受 `.bundle-budget.json` 棘轮约束，当前 fork 上限为 **88,000 B 原始 / 25,000 B gzip**（上游 85,000 / 24,000，因 arch-graph 薄壳上调；绝对硬顶 100 KB）。**新增冷启动代码前先考虑放进懒加载的 runtime 块**（`src/client/runtime/`，经 `src/client/chunks/runtime-chunk.ts` 出口暴露，shell 层只留加载壳），否则构建会被预算门禁直接拒绝。
 
 ## 文档与许可
 
 - [开发与架构文档（简体中文）](./docs/DEVELOPMENT.zh-CN.md) | [Developer and architecture guide (English)](./docs/DEVELOPMENT.md)
+- [Fork 维护、门禁与更新记录](./docs/FORK-MAINTENANCE.md) | [同步上游更新标准流程](./docs/SYNC-UPSTREAM.zh-CN.md)
 - [贡献指南](./CONTRIBUTING.md) | [行为准则](./CODE_OF_CONDUCT.md) | [安全策略](./SECURITY.md) | [更新日志](./CHANGELOG.md)
 - 基于 [MIT License](./LICENSE) 开源，第三方开源依赖声明见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
 - arch-graph 围栏渲染器为本 fork 自研代码，同样以 MIT 许可随本仓库分发；上游原始版权声明见 LICENSE 文件头。
