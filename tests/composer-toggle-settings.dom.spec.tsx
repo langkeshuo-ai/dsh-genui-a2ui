@@ -294,7 +294,8 @@ describe('Composer toggle display mode persistence and native plugin settings', 
       '[data-a2ui-toggle][data-display="full"]',
     )
     expect(fullBtn).not.toBeNull()
-    expect(fullBtn?.textContent).toContain('A2UI')
+    expect(fullBtn?.textContent?.trim()).toBe('')
+    expect(fullBtn?.querySelector('svg')).not.toBeNull()
     expect(fullBtn?.getAttribute('aria-pressed')).toBe('true')
     expect(fullBtn?.getAttribute('aria-label')).toContain('A2UI')
 
@@ -433,7 +434,8 @@ describe('Composer toggle display mode persistence and native plugin settings', 
       expect(enRadios[0]?.getAttribute('aria-checked')).toBe('true')
       const restored = tierView.container.querySelector('[data-a2ui-toggle][data-display="full"]')
       expect(restored).not.toBeNull()
-      expect(restored?.textContent).toContain('A2UI')
+      expect(restored?.textContent?.trim()).toBe('')
+      expect(restored?.querySelector('svg')).not.toBeNull()
     } finally {
       harness.dispose()
     }

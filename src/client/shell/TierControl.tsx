@@ -18,7 +18,7 @@ import css from './TierControl.module.css'
 import type { ChatExternalStore } from './ToolView.tsx'
 import { isChatTimelineActive, resolveLatestA2uiCommandState } from './turn-surfaces.ts'
 import { useDarkTheme } from '../theme.ts'
-import { DshAppsIcon, DshToast, DshTooltip, DshWarningIcon } from '../ui/primitives.tsx'
+import { DshToast, DshTooltip, DshWarningIcon } from '../ui/primitives.tsx'
 
 export interface A2uiTierControlProps {
   readonly sessionId?: string | undefined
@@ -27,7 +27,25 @@ export interface A2uiTierControlProps {
 }
 
 const NOOP_UNSUBSCRIBE = () => {}
-const APPS_ICON_14 = <DshAppsIcon size={14} />
+const STARBURST_RAYS = ['M12 2.2V21.8', 'M2.2 12H21.8', 'M5.1 5.1L18.9 18.9', 'M18.9 5.1L5.1 18.9'] as const
+const CLAUDE_ICON_14 = (
+  <svg
+    className={css.starburst}
+    width={14}
+    height={14}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={3}
+    strokeLinecap="round"
+    aria-hidden="true"
+    focusable="false"
+  >
+    {STARBURST_RAYS.map((d) => (
+      <path key={d} d={d} />
+    ))}
+  </svg>
+)
 const WARNING_ICON_16 = <DshWarningIcon size={16} />
 
 export const A2uiTierControl = memo(function A2uiTierControl({
@@ -144,10 +162,8 @@ export const A2uiTierControl = memo(function A2uiTierControl({
     return toastNode
   }
 
-  const isIconOnly = displayMode === 'icon'
   const triggerClass = [
     css.trigger,
-    isIconOnly ? css.triggerIconOnly : undefined,
     enabled ? css.triggerOn : css.triggerOff,
     dark ? 'a2ui-dark' : 'a2ui-light',
   ]
@@ -169,9 +185,8 @@ export const A2uiTierControl = memo(function A2uiTierControl({
           onClick={handleToggle}
         >
           <span className={css.triggerIcon} aria-hidden="true">
-            {APPS_ICON_14}
+            {CLAUDE_ICON_14}
           </span>
-          {isIconOnly ? null : <span className={css.triggerLabel}>A2UI</span>}
         </button>
       </DshTooltip>
       {toastNode}
