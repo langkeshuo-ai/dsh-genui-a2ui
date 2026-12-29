@@ -311,6 +311,87 @@ async function pressKey(cdp, key) {
   await delay(220)
 }
 
+async function verifySidebarFilePreview(cdp, clickExpr, expectedTokens, expectedPathSuffix) {
+  const before = await cdp.evaluate(`(() => {
+    const previews = [...document.querySelectorAll('[data-textpreview-state]')];
+    const bodies = previews
+      .map((p) => p.querySelector('[data-textpreview-body]')?.innerText || '')
+      .join('\\n');
+    return {
+      hadMatchBefore: ${JSON.stringify(expectedTokens)}.some((tok) => bodies.includes(tok)),
+    };
+  })()`)
+  if (before.hadMatchBefore) {
+    return { ok: false, clicked: false, reason: 'stale matching preview already open before click' }
+  }
+  const clicked = await cdp.evaluate(clickExpr)
+  if (!clicked?.ok) {
+    return { ok: false, clicked: false, reason: clicked?.reason ?? 'click target not found' }
+  }
+  const deadline = Date.now() + 6000
+  let last = { failedCount: 0, hasFileText: false, failedText: '', previewUrl: '' }
+  while (Date.now() < deadline) {
+    last = await cdp.evaluate(`(() => {
+      const previews = [...document.querySelectorAll('[data-textpreview-state]')];
+      const failedNodes = [...document.querySelectorAll('[data-textpreview-failed]')];
+      const previewBodies = previews
+        .map((p) => p.querySelector('[data-textpreview-body]')?.innerText || '')
+        .join('\\n');
+      const hasFileText = ${JSON.stringify(expectedTokens)}.some((tok) =>
+        previewBodies.includes(tok),
+      );
+      const matchedPreview = previews.find((p) =>
+        ${JSON.stringify(expectedTokens)}.some((tok) =>
+          (p.querySelector('[data-textpreview-body]')?.innerText || '').includes(tok),
+        ),
+      );
+      return {
+        failedCount: failedNodes.length,
+        hasFileText,
+        previewUrl:
+          matchedPreview?.getAttribute('data-textpreview-url') ||
+          previews.at(-1)?.getAttribute('data-textpreview-url') ||
+          '',
+        failedText: failedNodes
+          .map((n) => (n.textContent || '').trim())
+          .join(' | ')
+          .slice(0, 160),
+      };
+    })()`)
+    if (last.failedCount > 0 || last.hasFileText) break
+    await delay(200)
+  }
+  const closed = await cdp.evaluate(`(async () => {
+    const preview = document.querySelector('[data-textpreview-state]');
+    let cur = preview;
+    for (let depth = 0; cur && cur !== document.body && depth < 12; depth++) {
+      if (cur.querySelector('[data-a2ui-ask-dock], [data-a2ui-turn-tail], textarea')) break;
+      const closeBtn = [...cur.querySelectorAll('button[aria-label]')].find((b) =>
+        /close|关闭/i.test(b.getAttribute('aria-label') || ''),
+      );
+      if (closeBtn) {
+        closeBtn.click();
+        await new Promise((r) => setTimeout(r, 200));
+        return true;
+      }
+      cur = cur.parentElement;
+    }
+    return false;
+  })()`)
+  const urlAbsolute = /^dsh-resource:\/\/file\/session\/[^/]+\/(?:\/|[A-Za-z]:\/)/.test(
+    last.previewUrl,
+  )
+  const urlMatchesPath = !expectedPathSuffix || last.previewUrl.endsWith(expectedPathSuffix)
+  return {
+    ok: last.failedCount === 0 && last.hasFileText && urlAbsolute && urlMatchesPath,
+    clicked: true,
+    closed,
+    urlAbsolute,
+    urlMatchesPath,
+    ...last,
+  }
+}
+
 async function run() {
   if (OUT_DIR) mkdirSync(OUT_DIR, { recursive: true })
   const server = await startDevServer()
@@ -368,6 +449,22 @@ async function run() {
 
     await freshChat(cdp)
     await sendPrompt(cdp, 'showcase-4', true)
+    const askFileRes = await verifySidebarFilePreview(
+      cdp,
+      `(() => {
+        const link = document.querySelector('[data-a2ui-ask-dock] [data-a2ui-file-link]');
+        if (!link) return { ok: false, reason: 'no ask dock file link' };
+        link.click();
+        return { ok: true };
+      })()`,
+      ['RUNTIME_LOAD_ERROR_SENTINEL', './chunks/echarts-chunk.ts'],
+      '/src/client/chunk-loader.ts',
+    )
+    check(
+      'AskDock DiffView file link opens right sidebar preview',
+      askFileRes.ok,
+      JSON.stringify(askFileRes),
+    )
     const askRes = await cdp.evaluate(`(async () => {
       const dock = document.querySelector('[data-a2ui-ask-dock]');
       if (!dock) return { ok: false, reason: 'no ask dock' };
@@ -683,6 +780,24 @@ async function run() {
     await sendPrompt(cdp, 'showcase-2')
     await scrollChat(cdp, 0)
     await snap(cdp, 'scroll-showcase-2-top-dark')
+    const treeFileRes = await verifySidebarFilePreview(
+      cdp,
+      `(() => {
+        const btn = [...document.querySelectorAll('[data-a2ui-turn-tail] [data-a2ui-filetree] button')].find((b) =>
+          (b.textContent || '').includes('index.ts'),
+        );
+        if (!btn) return { ok: false, reason: 'no TurnTail FileTree index.ts button' };
+        btn.click();
+        return { ok: true };
+      })()`,
+      ['GOLDEN_ASK_EXAMPLE', 'GOLDEN_CALCULATOR_EXAMPLE', 'pmtBenxi'],
+      '/src/index.ts',
+    )
+    check(
+      'TurnTail FileTree leaf opens right sidebar preview',
+      treeFileRes.ok,
+      JSON.stringify(treeFileRes),
+    )
     const mermaidRes = await cdp.evaluate(`(async () => {
       const card = document.querySelector('[data-a2ui-mermaid]');
       if (!card) return { ok: false, reason: 'no mermaid card' };

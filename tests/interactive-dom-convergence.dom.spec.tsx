@@ -340,6 +340,71 @@ describe('Real Interactive DOM Convergence Tests (happy-dom + React 18)', () => 
     expect(openWorkspaceFile).toHaveBeenCalledWith('/workspace/src/abs.ts', 7)
   })
 
+  it('routes relative paths to host openFile and absolute paths to openWorkspaceFile in A2uiTurnTailView', async () => {
+    await loadRuntimeChunk()
+    const openFile = vi.fn()
+    const openWorkspaceFile = vi.fn()
+    const sessions = new SurfaceSessions()
+    const messages = sessions.compile(
+      'dom-tail-file-route',
+      'surface("s-tail-file")\nroot = Column([Code("const x = 1", filePath="src/app.ts", line=42), Code("const y = 2", filePath="/workspace/src/abs.ts", line=7)])',
+    )
+    const snapshot: ChatTargetSnapshot = {
+      nodes: new Map([
+        [
+          'a2ui:call-tail-file',
+          {
+            kind: A2UI_SURFACE_NODE_KIND,
+            id: 'call-tail-file',
+            anchorSeq: 11,
+            location: { turn: { turn: 1, status: 'closed' } },
+            data: {
+              callId: 'call-tail-file',
+              turn: 1,
+              seq: 11,
+              title: 'Files',
+              placement: 'answer',
+              surfaceIds: ['s-tail-file'],
+              messages,
+            },
+          },
+        ],
+      ]),
+    }
+    const chatStore: ChatExternalStore = {
+      subscribe: () => () => {},
+      getSnapshot: () => snapshot,
+    }
+
+    const { container } = mount(
+      <A2uiTurnTailView
+        turn={{ turn: 1, status: 'closed' }}
+        seq={10}
+        sessionId="sess-tail-file"
+        chatStore={chatStore}
+        openFile={openFile}
+        openWorkspaceFile={openWorkspaceFile}
+      />,
+    )
+
+    const buttons = Array.from(container.querySelectorAll('button'))
+    const relBtn = buttons.find((b) => b.textContent?.includes('app.ts'))
+    const absBtn = buttons.find((b) => b.textContent?.includes('abs.ts'))
+    expect(relBtn).toBeDefined()
+    expect(absBtn).toBeDefined()
+
+    act(() => {
+      relBtn!.click()
+    })
+    expect(openFile).toHaveBeenCalledWith('src/app.ts', { line: 42 })
+    expect(openWorkspaceFile).not.toHaveBeenCalled()
+
+    act(() => {
+      absBtn!.click()
+    })
+    expect(openWorkspaceFile).toHaveBeenCalledWith('/workspace/src/abs.ts', 7)
+  })
+
   it('preserves user dataZoom window and legend selection across Dark/Light ECharts theme switches', () => {
     const applied: Array<{ dark: boolean | undefined; option: Record<string, unknown> }> = []
     const mockChunk = {

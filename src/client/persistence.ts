@@ -19,6 +19,8 @@ export {
 export const DRAFTS_STORAGE_KEY = 'dsh-a2ui:drafts:v1'
 export const DOCK_STORAGE_KEY = 'dsh-a2ui:dock:v1'
 export const ENABLED_STORAGE_KEY = 'dsh-a2ui:tier:v1'
+export const COMPOSER_TOGGLE_STORAGE_KEY = 'dsh-a2ui:composer-toggle:v1'
+export type ComposerToggleDisplay = 'full' | 'icon' | 'hidden'
 export const MAX_DRAFT_ENTRIES = 200
 const MAX_SINGLE_DRAFT_CHARS = 32_768
 const MAX_TOTAL_DRAFT_CHARS = 512_000
@@ -70,6 +72,9 @@ interface SharedPersistenceState {
   commandNoticesBySession: Map<string, A2uiCommandNotice>
   commandNoticeTimersBySession: Map<string, ReturnType<typeof setTimeout>>
   nextCommandNoticeSeq: number
+  composerToggleListeners: Set<() => void>
+  cachedComposerToggleRaw: string | null | undefined
+  cachedComposerToggleDisplay: ComposerToggleDisplay
 }
 
 const PERSISTENCE_GLOBAL_KEY = '__dshA2uiPersistence__'
@@ -98,6 +103,9 @@ function getSharedState(): SharedPersistenceState {
     commandNoticesBySession: new Map(),
     commandNoticeTimersBySession: new Map(),
     nextCommandNoticeSeq: 0,
+    composerToggleListeners: new Set(),
+    cachedComposerToggleRaw: undefined,
+    cachedComposerToggleDisplay: 'full',
   }
   g[PERSISTENCE_GLOBAL_KEY] = created
   return created
@@ -202,6 +210,8 @@ export function resetPersistenceForTests(): void {
   shared.cachedEnabledStore = { defaultEnabled: true, bySession: {} }
   shared.cachedEnabledOrder = new Map()
   shared.enabledRevision += 1
+  shared.cachedComposerToggleRaw = undefined
+  shared.cachedComposerToggleDisplay = 'full'
   shared.lastAppliedCommandSeqBySession.clear()
   for (const timer of shared.commandNoticeTimersBySession.values()) {
     clearTimeout(timer)
@@ -211,9 +221,11 @@ export function resetPersistenceForTests(): void {
   removeStorage(DRAFTS_STORAGE_KEY)
   removeStorage(DOCK_STORAGE_KEY)
   removeStorage(ENABLED_STORAGE_KEY)
+  removeStorage(COMPOSER_TOGGLE_STORAGE_KEY)
   notifySubscribers(shared.dockListeners, 'Persistence')
   notifySubscribers(shared.enabledListeners, 'Persistence')
   notifySubscribers(shared.commandNoticeListeners, 'Persistence')
+  notifySubscribers(shared.composerToggleListeners, 'Persistence')
 }
 
 export function computeMessagesFingerprint(messages: readonly unknown[]): string {
@@ -727,4 +739,52 @@ export function dismissCommandNotice(sessionId: string | undefined, seq?: number
   clearNoticeTimer(sessionId)
   shared.commandNoticesBySession.delete(sessionId)
   notifySubscribers(shared.commandNoticeListeners, 'Persistence')
+}
+
+export function parseComposerToggleDisplay(val: unknown): ComposerToggleDisplay | undefined {
+  if (val === 'full' || val === 'icon' || val === 'hidden') return val
+  return undefined
+}
+
+export function subscribeComposerToggleDisplay(listener: () => void): () => void {
+  shared.composerToggleListeners.add(listener)
+  return () => {
+    shared.composerToggleListeners.delete(listener)
+  }
+}
+
+export function getComposerToggleDisplay(): ComposerToggleDisplay {
+  const raw = readStorage(COMPOSER_TOGGLE_STORAGE_KEY)
+  if (raw === shared.cachedComposerToggleRaw) return shared.cachedComposerToggleDisplay
+  shared.cachedComposerToggleRaw = raw
+  if (raw === null) {
+    shared.cachedComposerToggleDisplay = 'full'
+    return 'full'
+  }
+  const parsed = parseComposerToggleDisplay(raw)
+  if (parsed !== undefined) {
+    shared.cachedComposerToggleDisplay = parsed
+    return parsed
+  }
+  warnOnceForKey(
+    `shape:${COMPOSER_TOGGLE_STORAGE_KEY}`,
+    `Evicting invalid composer toggle display stored under "${COMPOSER_TOGGLE_STORAGE_KEY}".`,
+  )
+  removeStorage(COMPOSER_TOGGLE_STORAGE_KEY)
+  shared.cachedComposerToggleRaw = null
+  shared.cachedComposerToggleDisplay = 'full'
+  return 'full'
+}
+
+export function setComposerToggleDisplay(display: ComposerToggleDisplay): void {
+  const next = parseComposerToggleDisplay(display)
+  if (next === undefined) return
+  const prev = getComposerToggleDisplay()
+  if (shared.cachedComposerToggleRaw === next && prev === next) return
+  shared.cachedComposerToggleRaw = next
+  shared.cachedComposerToggleDisplay = next
+  writeStorage(COMPOSER_TOGGLE_STORAGE_KEY, next)
+  if (prev !== next) {
+    notifySubscribers(shared.composerToggleListeners, 'Persistence')
+  }
 }

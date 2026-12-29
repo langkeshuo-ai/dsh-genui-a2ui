@@ -639,6 +639,7 @@ export function readAskArgs(args: unknown): {
 export function createAskTool(sessions: SurfaceSessions, asks: PendingAskRegistry) {
   return {
     name: ASK_TOOL,
+    host: 'independent' as const,
     description: [
       'Present a rich interactive A2UI form, configurator, or diff-approval card (`DiffView`, `FileTree`, `Callout`, `KeyValue`, `Slider`, `ChoicePicker`, `CheckBox`, `TextField`, `DateTimeInput`, `Button`) and pause the current turn until the user submits a Button `Event(...)` or skips.',
       'Load the `a2ui` skill first for form input, check-rule, and `Event(...)` signatures if not yet loaded in this session.',

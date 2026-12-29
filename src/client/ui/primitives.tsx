@@ -23,7 +23,7 @@ import {
   useState,
 } from 'react'
 import { createPortal } from 'react-dom'
-import { SHELL_MESSAGES, type UiLocale } from '../../shared/i18n.ts'
+import { RUNTIME_MESSAGES, type UiLocale } from '../../shared/i18n.ts'
 import { escapeCurrencyDollarsForMarkdown } from '../../shared/markdown-currency.ts'
 import {
   copyTextToClipboard,
@@ -33,7 +33,7 @@ import {
   usePortalPopover,
   useTransientFlag,
 } from '../dom-hooks.ts'
-import { useShellMessages, useUiLocale } from '../i18n.ts'
+import { useRuntimeMessages, useUiLocale } from '../i18n.ts'
 import { useDarkTheme } from '../theme.ts'
 
 export type {
@@ -47,7 +47,7 @@ export type {
 }
 
 export function getJsonTreeLabels(locale: UiLocale): JsonTreeLabels {
-  const msg = SHELL_MESSAGES[locale]
+  const msg = RUNTIME_MESSAGES[locale]
   return {
     copyValue: msg.copyValue,
     copyJson: msg.copyJson,
@@ -63,7 +63,7 @@ export function getJsonTreeLabels(locale: UiLocale): JsonTreeLabels {
 }
 
 export function getMarkdownLabels(locale: UiLocale): MarkdownLabels {
-  const msg = SHELL_MESSAGES[locale]
+  const msg = RUNTIME_MESSAGES[locale]
   return {
     code: {
       copyLabel: msg.copy,
@@ -78,8 +78,8 @@ export function getMarkdownLabels(locale: UiLocale): MarkdownLabels {
   }
 }
 
-export const DEFAULT_JSON_TREE_LABELS: JsonTreeLabels = getJsonTreeLabels('zh')
-export const DEFAULT_MARKDOWN_LABELS: MarkdownLabels = getMarkdownLabels('zh')
+export const DEFAULT_JSON_TREE_LABELS: JsonTreeLabels = /* @__PURE__ */ getJsonTreeLabels('zh')
+export const DEFAULT_MARKDOWN_LABELS: MarkdownLabels = /* @__PURE__ */ getMarkdownLabels('zh')
 
 function hasComponent(candidate: unknown): boolean {
   return typeof candidate === 'function' || (typeof candidate === 'object' && candidate !== null)
@@ -235,7 +235,7 @@ export function DshSwitch(props: {
   )
 }
 
-const FallbackInput = forwardRef<
+const FallbackInput = /* @__PURE__ */ forwardRef<
   HTMLInputElement,
   { icon?: ReactNode; className?: string } & InputHTMLAttributes<HTMLInputElement>
 >(function FallbackInput({ icon, className, style, ...rest }, ref) {
@@ -274,7 +274,8 @@ const FallbackInput = forwardRef<
   )
 })
 
-export const DshInput = hasComponent(raw.Input) ? HostPrimitives.Input : FallbackInput
+export const DshInput = /* @__PURE__ */ (() =>
+  hasComponent(raw.Input) ? HostPrimitives.Input : FallbackInput)()
 
 export function DshPill(
   props: {
@@ -857,7 +858,7 @@ export function DshJsonTree(props: {
   className?: string | undefined
 }) {
   const locale = useUiLocale()
-  const msg = useShellMessages()
+  const msg = useRuntimeMessages()
   const expandedDepth = props.expandedDepth ?? 2
   const copyable = props.copyable ?? true
   if (hasComponent(raw.JsonTree) && typeof props.data === 'object' && props.data !== null) {

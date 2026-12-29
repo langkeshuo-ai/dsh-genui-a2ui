@@ -1,5 +1,9 @@
 import { memo, useCallback, useMemo, useSyncExternalStore } from 'react'
-import type { WorkspaceFileOpener } from '../file-opener.tsx'
+import {
+  createEffectiveFileOpener,
+  type HostOpenFile,
+  type WorkspaceFileOpener,
+} from '../file-opener.tsx'
 import { useShellMessages } from '../i18n.ts'
 import { LazySurfaceGroupView } from './LazySurfaceGroupView.tsx'
 import type { SurfaceActionCallback } from '../runtime/SurfaceView.tsx'
@@ -15,6 +19,7 @@ export interface TurnTailViewProps {
   readonly sessionId?: string | undefined
   readonly chatStore?: ChatExternalStore | undefined
   readonly sendAction?: SurfaceActionCallback | undefined
+  readonly openFile?: HostOpenFile | undefined
   readonly openWorkspaceFile?: WorkspaceFileOpener | undefined
 }
 
@@ -25,8 +30,13 @@ export const A2uiTurnTailView = memo(function A2uiTurnTailView({
   sessionId,
   chatStore,
   sendAction,
+  openFile,
   openWorkspaceFile,
 }: TurnTailViewProps) {
+  const effectiveOpenFile = useMemo(
+    () => createEffectiveFileOpener(openFile, openWorkspaceFile),
+    [openFile, openWorkspaceFile],
+  )
   const msg = useShellMessages()
   const subscribe = useCallback(
     (listener: () => void) => (chatStore ? chatStore.subscribe(listener) : NOOP_SUBSCRIBE()),
@@ -59,7 +69,7 @@ export const A2uiTurnTailView = memo(function A2uiTurnTailView({
         readOnlyLabel={msg.readOnlySnapshot}
         handoffRole="settled"
         onAction={sendAction}
-        openWorkspaceFile={openWorkspaceFile}
+        openWorkspaceFile={effectiveOpenFile}
       />
     </div>
   )

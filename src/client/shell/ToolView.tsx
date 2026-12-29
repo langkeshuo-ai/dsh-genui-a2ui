@@ -1,8 +1,8 @@
 import { memo, useCallback, useMemo, useState, useSyncExternalStore } from 'react'
 import { normalizePlacement } from '../../shared/constants.ts'
 import {
-  isAbsoluteWorkspacePath,
-  parseFileTarget,
+  createEffectiveFileOpener,
+  type HostOpenFile,
   type WorkspaceFileOpener,
 } from '../file-opener.tsx'
 import { useShellMessages } from '../i18n.ts'
@@ -30,7 +30,7 @@ export interface ToolViewOwnerProps {
   readonly phase: 'preparing' | 'start' | 'result'
   readonly sessionId?: string
   readonly inspect?: () => void
-  readonly openFile?: (path: string, options?: { line?: number }) => void | Promise<void>
+  readonly openFile?: HostOpenFile
   readonly block: {
     readonly callId: string
     readonly args?: PartialArgsReader
@@ -68,24 +68,10 @@ export const A2uiToolView = memo(function A2uiToolView({
   sendAction,
   openWorkspaceFile,
 }: A2uiToolViewProps) {
-  const effectiveOpenFile = useMemo<WorkspaceFileOpener | undefined>(() => {
-    if (typeof openFile === 'function') {
-      return (rawPath: string, explicitLine?: number) => {
-        const target = parseFileTarget(rawPath, explicitLine)
-        if (!target) return
-        if (isAbsoluteWorkspacePath(target.path)) {
-          openWorkspaceFile?.(target.path, target.line)
-          return
-        }
-        try {
-          void Promise.resolve(
-            openFile(target.path, target.line !== undefined ? { line: target.line } : undefined),
-          ).catch(() => {})
-        } catch {}
-      }
-    }
-    return openWorkspaceFile
-  }, [openFile, openWorkspaceFile])
+  const effectiveOpenFile = useMemo(
+    () => createEffectiveFileOpener(openFile, openWorkspaceFile),
+    [openFile, openWorkspaceFile],
+  )
   const [expanded, setExpanded] = useState(false)
   const [inlineOpen, setInlineOpen] = useState(true)
 

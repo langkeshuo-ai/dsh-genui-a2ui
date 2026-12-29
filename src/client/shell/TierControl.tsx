@@ -4,6 +4,7 @@ import {
   dismissCommandNotice,
   getA2uiEnabledRevision,
   getCommandNotice,
+  getComposerToggleDisplay,
   getDefaultA2uiEnabled,
   getLastAppliedCommandSeq,
   reconcileLatestA2uiCommand,
@@ -11,6 +12,7 @@ import {
   setA2uiEnabled,
   subscribeA2uiEnabled,
   subscribeCommandNotice,
+  subscribeComposerToggleDisplay,
 } from '../persistence.ts'
 import css from './TierControl.module.css'
 import type { ChatExternalStore } from './ToolView.tsx'
@@ -40,6 +42,11 @@ export const A2uiTierControl = memo(function A2uiTierControl({
   const busy = Object.hasOwn(busyBySession, sessionKey)
 
   useSyncExternalStore<number>(subscribeA2uiEnabled, getA2uiEnabledRevision, getA2uiEnabledRevision)
+  const displayMode = useSyncExternalStore(
+    subscribeComposerToggleDisplay,
+    getComposerToggleDisplay,
+    getComposerToggleDisplay,
+  )
 
   const getNotice = useCallback(() => getCommandNotice(sessionId), [sessionId])
   const notice = useSyncExternalStore(subscribeCommandNotice, getNotice, getNotice)
@@ -122,8 +129,25 @@ export const A2uiTierControl = memo(function A2uiTierControl({
   const dark = useDarkTheme()
   const tooltip = enabled ? msg.toggleOnTooltip : msg.toggleOffTooltip
 
+  const toastNode =
+    visibleNotice !== null ? (
+      <DshToast
+        key={visibleNotice.seq}
+        text={visibleNotice.text}
+        tone={visibleNotice.kind === 'success' ? 'success' : undefined}
+        icon={visibleNotice.kind === 'error' ? WARNING_ICON_16 : undefined}
+        onDone={handleDismissNotice}
+      />
+    ) : null
+
+  if (displayMode === 'hidden') {
+    return toastNode
+  }
+
+  const isIconOnly = displayMode === 'icon'
   const triggerClass = [
     css.trigger,
+    isIconOnly ? css.triggerIconOnly : undefined,
     enabled ? css.triggerOn : css.triggerOff,
     dark ? 'a2ui-dark' : 'a2ui-light',
   ]
@@ -140,24 +164,17 @@ export const A2uiTierControl = memo(function A2uiTierControl({
           aria-pressed={enabled}
           disabled={busy}
           data-a2ui-toggle=""
+          data-display={displayMode}
           data-enabled={enabled ? 'true' : 'false'}
           onClick={handleToggle}
         >
           <span className={css.triggerIcon} aria-hidden="true">
             {APPS_ICON_14}
           </span>
-          <span className={css.triggerLabel}>A2UI</span>
+          {isIconOnly ? null : <span className={css.triggerLabel}>A2UI</span>}
         </button>
       </DshTooltip>
-      {visibleNotice !== null ? (
-        <DshToast
-          key={visibleNotice.seq}
-          text={visibleNotice.text}
-          tone={visibleNotice.kind === 'success' ? 'success' : undefined}
-          icon={visibleNotice.kind === 'error' ? WARNING_ICON_16 : undefined}
-          onDone={handleDismissNotice}
-        />
-      ) : null}
+      {toastNode}
     </>
   )
 })

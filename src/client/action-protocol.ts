@@ -1,6 +1,6 @@
 import type { ActionPayload } from '@a2ui/web_core/v1_0'
 import { isDangerousObjectKey, safeStringifyJson } from '../shared/constants.ts'
-import { resolveClientLocale, SHELL_MESSAGES } from '../shared/i18n.ts'
+import { resolveClientLocale, RUNTIME_MESSAGES } from '../shared/i18n.ts'
 import { sanitizeDataModel } from './persistence.ts'
 
 export const A2UI_ACTION_NODE_ID = 'a2ui-action'
@@ -42,7 +42,7 @@ function extractClickSelection(action: ActionPayload): Record<string, unknown> |
 }
 
 function formatSelectionLabel(selection: Record<string, unknown>): string | undefined {
-  const msg = SHELL_MESSAGES[resolveClientLocale()]
+  const msg = RUNTIME_MESSAGES[resolveClientLocale()]
   if (
     selection.source === 'fileTree' &&
     typeof selection.path === 'string' &&
@@ -130,7 +130,7 @@ export function formatActionMessage(
   rawAction: ActionPayload,
   dataModels: Record<string, unknown> | undefined,
 ): string {
-  const msg = SHELL_MESSAGES[resolveClientLocale()]
+  const msg = RUNTIME_MESSAGES[resolveClientLocale()]
   const action = enrichActionWithSelection(rawAction)
   const parts: string[] = [
     `[a2ui-action] surface="${sanitizeHeaderAttr(action.surfaceId)}" action="${sanitizeHeaderAttr(action.name)}" component="${sanitizeHeaderAttr(action.sourceComponentId)}"`,

@@ -80,6 +80,7 @@ const REQUIRED_SLOTS = [
   'conversation.input.dock',
   'conversation.input.left',
   'conversation.user.text.node',
+  'plugins.bundle.config',
 ]
 
 const REQUIRED_SESSION_EVENTS = [

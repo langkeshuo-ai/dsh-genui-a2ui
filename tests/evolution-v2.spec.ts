@@ -60,7 +60,9 @@ import {
   repairMermaidSource,
   stripUnsafeDirectives,
 } from '../src/client/mermaid-safe.ts'
+import { createAskTool, PendingAskRegistry } from '../src/host/ask-tool.ts'
 import { createGenerator, SurfaceSessions } from '../src/host/generator.ts'
+import { createRenderTool } from '../src/host/render-tool.ts'
 import { CHART_KINDS, DSH_COMPONENT_APIS, dshSchemaCatalog } from '../src/shared/catalog-schema.ts'
 
 describe('Evolution v2–v5: 57-Component Catalog Parity & Scope Governance', () => {
@@ -305,10 +307,16 @@ describe('Evolution v2: Mermaid Sanitizer, Official sidebarRight File Opener & H
 
   it('constructs exact official DSH dsh-resource://file addresses and opens files via sidebarRight.openResource', () => {
     expect(fileAddressFor('sess-1', '/workspace/repo', 'src/index.ts')).toBe(
-      'dsh-resource://file/session/sess-1/src/index.ts',
+      'dsh-resource://file/session/sess-1//workspace/repo/src/index.ts',
     )
     expect(fileAddressFor('sess-1', '/workspace/repo', '/workspace/repo/src/client/index.ts')).toBe(
-      'dsh-resource://file/session/sess-1/src/client/index.ts',
+      'dsh-resource://file/session/sess-1//workspace/repo/src/client/index.ts',
+    )
+    expect(fileAddressFor('sess-1', 'C:\\workspace\\repo', 'src\\index.ts')).toBe(
+      'dsh-resource://file/session/sess-1/C:/workspace/repo/src/index.ts',
+    )
+    expect(fileAddressFor('sess-1', '/srv/app', 'src/main.ts', 'ssh-dev')).toBe(
+      'dsh-resource://file/session/sess-1//srv/app/src/main.ts?host=ssh-dev',
     )
     expect(fileAddressFor('sess-1', '/workspace/repo', '/etc/hosts')).toBe(
       'dsh-resource://file/session/sess-1//etc/hosts',
@@ -345,10 +353,29 @@ describe('Evolution v2: Mermaid Sanitizer, Official sidebarRight File Opener & H
       },
       sessions: {
         list: {
-          getSnapshot: () => ({ byId: { 'sess-live': { cwd: '/workspace/dsh-genui-a2ui' } } }),
+          getSnapshot: () => ({
+            byId: {
+              'sess-live': { cwd: '/workspace/dsh-genui-a2ui' },
+              'sess-bad-host': { cwd: '/workspace/dsh-genui-a2ui' },
+              'sess-unc': { cwd: '\\\\server\\share\\repo' },
+            },
+          }),
         },
-        binding: () => ({
-          session: { projections: { faceOf: () => ({ getSnapshot: () => undefined }) } },
+        binding: (sid: string) => ({
+          session: {
+            projections: {
+              faceOf: (name: string) => ({
+                getSnapshot: () =>
+                  name !== 'workingDirectoryHost'
+                    ? undefined
+                    : sid === 'sess-remote'
+                      ? { id: 'ssh-dev', cwd: '/srv/app' }
+                      : sid === 'sess-bad-host'
+                        ? { id: 'ssh-dev', cwd: '' }
+                        : undefined,
+              }),
+            },
+          },
         }),
       },
       uiConversation: {
@@ -379,10 +406,42 @@ describe('Evolution v2: Mermaid Sanitizer, Official sidebarRight File Opener & H
     injected.openWorkspaceFile!('src/index.ts:88')
     expect(openedCalls).toEqual([
       {
-        address: 'dsh-resource://file/session/sess-live/src/index.ts',
+        address: 'dsh-resource://file/session/sess-live//workspace/dsh-genui-a2ui/src/index.ts',
         options: { params: { line: 88 } },
       },
     ])
+
+    openedCalls.length = 0
+    const remoteInjected = registeredTurnTailInject!('sess-remote')
+    remoteInjected.openWorkspaceFile!('src/main.ts:12')
+    remoteInjected.openWorkspaceFile!('/etc/shadow')
+    expect(openedCalls).toEqual([
+      {
+        address: 'dsh-resource://file/session/sess-remote//srv/app/src/main.ts?host=ssh-dev',
+        options: { params: { line: 12 } },
+      },
+    ])
+
+    openedCalls.length = 0
+    const noCwdInjected = registeredTurnTailInject!('sess-no-cwd')
+    noCwdInjected.openWorkspaceFile!('src/index.ts')
+    expect(openedCalls).toEqual([])
+
+    openedCalls.length = 0
+    const badHostInjected = registeredTurnTailInject!('sess-bad-host')
+    badHostInjected.openWorkspaceFile!('src/index.ts')
+    expect(openedCalls).toEqual([])
+
+    openedCalls.length = 0
+    const uncInjected = registeredTurnTailInject!('sess-unc')
+    uncInjected.openWorkspaceFile!('src/index.ts')
+    expect(openedCalls).toEqual([])
+
+    const sessions = new SurfaceSessions(createGenerator())
+    const renderTool = createRenderTool(sessions)
+    const askTool = createAskTool(sessions, new PendingAskRegistry())
+    expect(renderTool.host).toBe('independent')
+    expect(askTool.host).toBe('independent')
 
     const enriched = enrichActionWithSelection({
       name: 'inspect_file',

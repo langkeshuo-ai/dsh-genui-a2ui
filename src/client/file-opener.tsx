@@ -39,9 +39,12 @@ function hasPathTraversalSegment(rawPath: string): boolean {
   return rawPath.replace(/\\/g, '/').split('/').includes('..')
 }
 
-export function sessionFileAddress(sessionId: string, path: string): string {
+export function sessionFileAddress(sessionId: string, path: string, hostId?: string): string {
   const normalized = collapseDuplicateSlashes(path.replace(/\\/g, '/')).replace(/^(?:\.\/)+/, '')
-  return `${FILE_ADDRESS_PREFIX}session/${encodeSegment(sessionId)}/${encodePath(normalized)}`
+  const base = `${FILE_ADDRESS_PREFIX}session/${encodeSegment(sessionId)}/${encodePath(normalized)}`
+  return hostId !== undefined && hostId.length > 0
+    ? `${base}?host=${encodeURIComponent(hostId)}`
+    : base
 }
 
 function normalizeForPrefixCompare(p: string): string {
@@ -65,27 +68,13 @@ export function isPathWithinWorkspace(targetPath: string, cwd: string | undefine
   return targetCmp === rootCmp || targetCmp.startsWith(`${rootCmp}/`)
 }
 
-export function fileAddressFor(sessionId: string, cwd: string | undefined, path: string): string {
-  const normalized = collapseDuplicateSlashes(path.replace(/\\/g, '/'))
-  if (!isAbsoluteWorkspacePath(normalized)) {
-    return sessionFileAddress(sessionId, normalized)
-  }
-  const collapsedCwd = cwd === undefined ? '' : collapseDuplicateSlashes(cwd.replace(/\\/g, '/'))
-  const root = collapsedCwd === '/' ? '/' : stripTrailingSlashes(collapsedCwd)
-  if (root !== '') {
-    const rootCmp = normalizeForPrefixCompare(root)
-    const normCmp = normalizeForPrefixCompare(normalized)
-    if (normCmp === rootCmp) {
-      return sessionFileAddress(sessionId, '')
-    }
-    if (rootCmp === '/' && normCmp.startsWith('/')) {
-      return sessionFileAddress(sessionId, normalized.slice(1))
-    }
-    if (normCmp.startsWith(`${rootCmp}/`)) {
-      return sessionFileAddress(sessionId, normalized.slice(root.length + 1))
-    }
-  }
-  return sessionFileAddress(sessionId, normalized)
+export function fileAddressFor(
+  sessionId: string,
+  cwd: string | undefined,
+  path: string,
+  hostId?: string,
+): string {
+  return sessionFileAddress(sessionId, resolveSessionPath(cwd, path), hostId)
 }
 
 export function resolveSessionPath(workingDir: string | undefined, path: string): string {
@@ -180,7 +169,31 @@ export function parseFileTarget(rawPath: unknown, explicitLine?: unknown): Parse
   return { path: finalPath, ...(line !== undefined ? { line } : {}) }
 }
 
+export type HostOpenFile = (path: string, options?: { line?: number }) => void | Promise<void>
+
 export type WorkspaceFileOpener = (filePath: string, line?: number) => void
+
+export function createEffectiveFileOpener(
+  openFile: HostOpenFile | undefined,
+  openWorkspaceFile: WorkspaceFileOpener | undefined,
+): WorkspaceFileOpener | undefined {
+  if (typeof openFile === 'function') {
+    return (rawPath: string, explicitLine?: number) => {
+      const target = parseFileTarget(rawPath, explicitLine)
+      if (!target) return
+      if (isAbsoluteWorkspacePath(target.path)) {
+        openWorkspaceFile?.(target.path, target.line)
+        return
+      }
+      try {
+        void Promise.resolve(
+          openFile(target.path, target.line !== undefined ? { line: target.line } : undefined),
+        ).catch(() => {})
+      } catch {}
+    }
+  }
+  return openWorkspaceFile
+}
 
 export const FileOpenContext = createContext<WorkspaceFileOpener | undefined>(undefined)
 

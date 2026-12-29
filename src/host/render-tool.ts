@@ -182,6 +182,7 @@ function describePlacement(placement: SurfacePlacement): string {
 export function createRenderTool(sessions: SurfaceSessions) {
   return {
     name: RENDER_TOOL,
+    host: 'independent' as const,
     description: [
       'Render a structured interactive A2UI visual card (`Stat`, `KeyValue`, `Chart`, `Mermaid`, `Table`, `Tabs`, `Accordion`, `Steps`, `DiffView`, `FileTree`, `JsonTree`, `Callout`, `Progress`, `Code`, or interactive controls) whenever your answer contains >=3 parallel metrics/ranges/specs, trends/flows/distributions, architecture/sequence diagrams, multi-item comparisons, staged workflows, workspace trees, JSON payloads, or diffs — even when the user asked a short factual query without requesting a UI.',
       'For standard display cards, call `a2ui_render` directly in 1 step using the Fast-Path Express grammar; load the `a2ui` skill first only when using form inputs, validation checks, reactive functions, or `Event(...)` actions.',
