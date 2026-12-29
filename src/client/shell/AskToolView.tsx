@@ -22,7 +22,7 @@ import {
   parseAskMeta,
   resolveActiveAskCall,
 } from './turn-surfaces.ts'
-import { DshAppsIcon, DshButton, DshDisclosureRow } from '../ui/primitives.tsx'
+import { DshAppsIcon, DshButton, DshDisclosureRow, DshSearchIcon } from '../ui/primitives.tsx'
 
 export interface A2uiAskDockViewProps {
   readonly sessionId?: string | undefined
@@ -463,8 +463,14 @@ export const A2uiAskToolView = memo(function A2uiAskToolView({
         >
           <pre className={css.reason}>{reason}</pre>
           {inspect ? (
-            <button type="button" className={css.inspectBtn} onClick={inspect}>
-              {msg.inspectCall}
+            <button
+              type="button"
+              className={css.inspectBtn}
+              aria-label={msg.inspectCall}
+              title={msg.inspectCall}
+              onClick={inspect}
+            >
+              <DshSearchIcon size={14} />
             </button>
           ) : null}
         </DshDisclosureRow>
@@ -539,8 +545,14 @@ export const A2uiAskToolView = memo(function A2uiAskToolView({
           <pre className={css.reason}>{JSON.stringify(settledMeta.context, null, 2)}</pre>
         ) : null}
         {inspect ? (
-          <button type="button" className={css.inspectBtn} onClick={inspect}>
-            {msg.inspectCall}
+          <button
+            type="button"
+            className={css.inspectBtn}
+            aria-label={msg.inspectCall}
+            title={msg.inspectCall}
+            onClick={inspect}
+          >
+            <DshSearchIcon size={14} />
           </button>
         ) : null}
       </DshDisclosureRow>

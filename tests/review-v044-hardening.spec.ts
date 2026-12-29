@@ -791,4 +791,14 @@ describe('v0.4.4 Comprehensive Review Hardening (CLS-1..CLS-8)', () => {
     )
     expect(renderToStaticMarkup(createElement(A2uiTierControl, {}))).toContain('A2UI')
   })
+
+  it('keeps A2UI tool actions icon-only while retaining accessible labels', () => {
+    const source = readFileSync(resolve('src/client/shell/ToolView.tsx'), 'utf8')
+    const askSource = readFileSync(resolve('src/client/shell/AskToolView.tsx'), 'utf8')
+    const chipSource = readFileSync(resolve('src/client/shell/ActionUserChip.tsx'), 'utf8')
+    expect(source).toContain('<DshSearchIcon size={14} />')
+    expect(askSource).toContain('<DshSearchIcon size={14} />')
+    expect(chipSource).toContain('aria-label={expanded ? msg.chipHidePayload : msg.chipShowPayload}')
+    expect(chipSource).not.toContain('<span>{expanded ? msg.chipHidePayload : msg.chipShowPayload}</span>')
+  })
 })

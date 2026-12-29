@@ -1,0 +1,150 @@
+ℹ tsdown v0.22.14 powered by rolldown v1.2.19
+ℹ config file: C:\Users\C\Documents\dsh-genui-a2ui\tsdown.config.ts 
+ℹ [dsh-genui-a2ui] entry: src/index.ts
+ℹ [dsh-genui-a2ui] target: es2024
+ℹ [dsh-genui-a2ui] tsconfig: tsconfig.json
+ℹ [dsh-genui-a2ui/client.echarts.js] entry: src/client/chunks/echarts-chunk.ts
+ℹ [dsh-genui-a2ui/client.echarts.js] target: es2022
+ℹ [dsh-genui-a2ui/client.echarts.js] tsconfig: tsconfig.json
+ℹ [dsh-genui-a2ui/client.mermaid.js] entry: src/client/chunks/mermaid-chunk.ts
+ℹ [dsh-genui-a2ui/client.mermaid.js] target: es2022
+ℹ [dsh-genui-a2ui/client.mermaid.js] tsconfig: tsconfig.json
+ℹ [dsh-genui-a2ui/client] entry: src/client/index.ts
+ℹ [dsh-genui-a2ui/client] target: es2022
+ℹ [dsh-genui-a2ui/client] tsconfig: tsconfig.json
+ℹ [dsh-genui-a2ui/client.runtime.js] entry: src/client/chunks/runtime-chunk.ts
+ℹ [dsh-genui-a2ui/client.runtime.js] target: es2022
+ℹ [dsh-genui-a2ui/client.runtime.js] tsconfig: tsconfig.json
+ℹ [dsh-genui-a2ui/client.streaming.js] entry: src/client/chunks/streaming-chunk.ts
+ℹ [dsh-genui-a2ui/client.streaming.js] target: es2022
+ℹ [dsh-genui-a2ui/client.streaming.js] tsconfig: tsconfig.json
+ℹ Build start
+ℹ [dsh-genui-a2ui/client] [CJS] lib\client.js  82.59 kB │ gzip: 23.79 kB
+ℹ [dsh-genui-a2ui/client] [CJS] 1 files, total: 82.59 kB
+✔ [dsh-genui-a2ui/client] Build complete in 9081ms
+ℹ [dsh-genui-a2ui] [ESM] lib\index.js  867.47 kB │ gzip: 238.89 kB
+ℹ [dsh-genui-a2ui] [ESM] 1 files, total: 867.47 kB
+✔ [dsh-genui-a2ui] Build complete in 16998ms
+ℹ [dsh-genui-a2ui/client.streaming.js] [CJS] lib\client.streaming.js  738.54 kB │ gzip: 192.64 kB
+ℹ [dsh-genui-a2ui/client.streaming.js] [CJS] 1 files, total: 738.54 kB
+✔ [dsh-genui-a2ui/client.streaming.js] Build complete in 17292ms
+ℹ [dsh-genui-a2ui/client.runtime.js] [CJS] lib\client.runtime.js  1.12 MB
+ℹ [dsh-genui-a2ui/client.runtime.js] [CJS] 1 files, total: 1.12 MB
+✔ [dsh-genui-a2ui/client.runtime.js] Build complete in 18535ms
+ℹ [dsh-genui-a2ui/client.echarts.js] [CJS] lib\client.echarts.js  939.75 kB │ gzip: 309.36 kB
+ℹ [dsh-genui-a2ui/client.echarts.js] [CJS] 1 files, total: 939.75 kB
+✔ [dsh-genui-a2ui/client.echarts.js] Build complete in 19268ms
+ℹ [dsh-genui-a2ui/client.mermaid.js] [CJS] lib\client.mermaid.js  2.60 MB
+ℹ [dsh-genui-a2ui/client.mermaid.js] [CJS] 1 files, total: 2.60 MB
+✔ [dsh-genui-a2ui/client.mermaid.js] Build complete in 20961ms
+[
+  {
+    "id": "dsh-genui-a2ui@0.5.20",
+    "name": "dsh-genui-a2ui",
+    "version": "0.5.20",
+    "size": 1916238,
+    "unpackedSize": 6608047,
+    "shasum": "0e9d802101f7f68b40671332cd68d18dc733680f",
+    "integrity": "sha512-rg/jp+I4mmnGBPm/i7r8N0iWWCAllkfZI06Paew/afXCpUmxjICsl4fPT0gvESqnPI1SkUJEkebmx0qFYpwe5w==",
+    "filename": "dsh-genui-a2ui-0.5.20.tgz",
+    "files": [
+      {
+        "path": "LICENSE",
+        "size": 1096,
+        "mode": 420
+      },
+      {
+        "path": "README.en.md",
+        "size": 23841,
+        "mode": 420
+      },
+      {
+        "path": "README.md",
+        "size": 27504,
+        "mode": 420
+      },
+      {
+        "path": "THIRD_PARTY_NOTICES.md",
+        "size": 3167,
+        "mode": 420
+      },
+      {
+        "path": "assets/icon.svg",
+        "size": 1184,
+        "mode": 420
+      },
+      {
+        "path": "assets/screenshots/hero-executive-dashboard.png",
+        "size": 173182,
+        "mode": 420
+      },
+      {
+        "path": "cordis.patch.yml",
+        "size": 174,
+        "mode": 420
+      },
+      {
+        "path": "docs/DETAIL.md",
+        "size": 11620,
+        "mode": 420
+      },
+      {
+        "path": "docs/DETAIL.zh.md",
+        "size": 11434,
+        "mode": 420
+      },
+      {
+        "path": "lib/client.echarts.js",
+        "size": 939752,
+        "mode": 420
+      },
+      {
+        "path": "lib/client.js",
+        "size": 82591,
+        "mode": 420
+      },
+      {
+        "path": "lib/client.mermaid.js",
+        "size": 2600316,
+        "mode": 420
+      },
+      {
+        "path": "lib/client.runtime.js",
+        "size": 1120366,
+        "mode": 420
+      },
+      {
+        "path": "lib/client.streaming.js",
+        "size": 738539,
+        "mode": 420
+      },
+      {
+        "path": "lib/index.js",
+        "size": 867471,
+        "mode": 420
+      },
+      {
+        "path": "locale/en.json",
+        "size": 403,
+        "mode": 420
+      },
+      {
+        "path": "locale/zh-CN.json",
+        "size": 430,
+        "mode": 420
+      },
+      {
+        "path": "locale/zh.json",
+        "size": 430,
+        "mode": 420
+      },
+      {
+        "path": "package.json",
+        "size": 4547,
+        "mode": 420
+      }
+    ],
+    "entryCount": 19,
+    "bundled": []
+  }
+]

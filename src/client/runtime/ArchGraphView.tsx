@@ -22,18 +22,23 @@ const STATUS_STYLE: Record<ArchGraphStatus, { label: string; token: string; glyp
 }
 
 const METRICS = {
-  nodeWidth: 210,
-  nodeHeight: 110,
-  gap: 56,
-  padding: 24,
-  depthGapTree: 64,
-  depthGapLeftRight: 80,
+  nodeWidth: 184,
+  nodeHeight: 104,
+  gap: 28,
+  padding: 20,
+  depthGapTree: 72,
+  depthGapLeftRight: 72,
 } as const
 
 const tokenVar = (token: string) => `var(${token})`
 
 const statusLabel = (status: ArchGraphStatus): string =>
   STATUS_STYLE[status]?.label ?? STATUS_STYLE.pending.label
+
+function splitLabel(label: string): string[] {
+  if (label.length <= 10) return [label]
+  return [label.slice(0, 10), label.slice(10, 20)]
+}
 
 interface PlacedNode {
   readonly node: ArchGraphSpec['nodes'][number]
@@ -89,13 +94,14 @@ function resolveLayout(spec: ArchGraphSpec): Layout {
   if (spec.direction === 'leftright') {
     for (const depth of orderedDepths) {
       const bucket = layers.get(depth) ?? []
+      const yOffset = ((widest - bucket.length) * (METRICS.nodeHeight + METRICS.gap)) / 2
       bucket.forEach((node, index) => {
         nodes.push({
           node,
           depth,
           box: {
             x: METRICS.padding + depth * (METRICS.nodeWidth + METRICS.depthGapLeftRight),
-            y: METRICS.padding + index * (METRICS.nodeHeight + METRICS.gap),
+            y: METRICS.padding + yOffset + index * (METRICS.nodeHeight + METRICS.gap),
             w: METRICS.nodeWidth,
             h: METRICS.nodeHeight,
           },
@@ -110,12 +116,13 @@ function resolveLayout(spec: ArchGraphSpec): Layout {
   } else {
     for (const depth of orderedDepths) {
       const bucket = layers.get(depth) ?? []
+      const xOffset = ((widest - bucket.length) * (METRICS.nodeWidth + METRICS.gap)) / 2
       bucket.forEach((node, index) => {
         nodes.push({
           node,
           depth,
           box: {
-            x: METRICS.padding + index * (METRICS.nodeWidth + METRICS.gap),
+            x: METRICS.padding + xOffset + index * (METRICS.nodeWidth + METRICS.gap),
             y: METRICS.padding + depth * (METRICS.nodeHeight + METRICS.depthGapTree),
             w: METRICS.nodeWidth,
             h: METRICS.nodeHeight,
@@ -179,7 +186,9 @@ function ArchGraphBody({ spec }: { spec: ArchGraphSpec }): ReactNode {
         d={edgePath(from, to, layout.direction)}
         fill="none"
         stroke={tokenVar('--dsw-alias-border-l2')}
-        strokeWidth={1.2}
+        strokeWidth={1.5}
+        strokeOpacity={0.9}
+        markerEnd="url(#arch-graph-arrow)"
       />
     )
   })
@@ -187,6 +196,7 @@ function ArchGraphBody({ spec }: { spec: ArchGraphSpec }): ReactNode {
   const nodeNodes = layout.nodes.map((placed) => {
     const style = STATUS_STYLE[placed.node.status] ?? STATUS_STYLE.pending
     const isActive = selectedId === placed.node.id
+    const labelLines = splitLabel(placed.node.label)
     return (
       <g
         key={placed.node.id}
@@ -203,34 +213,59 @@ function ArchGraphBody({ spec }: { spec: ArchGraphSpec }): ReactNode {
           y={placed.box.y}
           width={placed.box.w}
           height={placed.box.h}
-          rx={8}
+          rx={10}
           fill={tokenVar('--dsw-alias-bg-layer-2')}
-          stroke={tokenVar(style.token)}
+          stroke={tokenVar('--dsw-alias-border-l1')}
           strokeWidth={isActive ? 2.5 : 1}
         />
+        <rect
+          x={placed.box.x}
+          y={placed.box.y}
+          width={placed.box.w}
+          height={5}
+          rx={10}
+          fill={tokenVar(style.token)}
+        />
+        <circle
+          cx={placed.box.x + 16}
+          cy={placed.box.y + 25}
+          r={5}
+          fill={tokenVar(style.token)}
+        />
         <text
-          x={placed.box.x + 12}
-          y={placed.box.y + 24}
+          x={placed.box.x + 28}
+          y={placed.box.y + 29}
           fill={tokenVar('--dsw-alias-label-primary')}
-          fontSize={13}
+          fontSize={12}
           fontWeight={600}
         >
-          {placed.node.label}
+          {labelLines[0]}
         </text>
+        {labelLines[1] === undefined ? null : (
+          <text
+            x={placed.box.x + 28}
+            y={placed.box.y + 44}
+            fill={tokenVar('--dsw-alias-label-primary')}
+            fontSize={12}
+            fontWeight={600}
+          >
+            {labelLines[1]}
+          </text>
+        )}
         <text
           x={placed.box.x + 12}
-          y={placed.box.y + 44}
+          y={placed.box.y + 66}
           fill={tokenVar('--dsw-alias-label-secondary')}
-          fontSize={11}
+          fontSize={10}
         >
           {`${style.glyph} ${statusLabel(placed.node.status)}`}
         </text>
         {placed.node.role === undefined ? null : (
           <text
             x={placed.box.x + 12}
-            y={placed.box.y + 62}
+            y={placed.box.y + 84}
             fill={tokenVar('--dsw-alias-label-secondary')}
-            fontSize={11}
+            fontSize={10}
           >
             {placed.node.role}
           </text>
@@ -285,9 +320,10 @@ function ArchGraphBody({ spec }: { spec: ArchGraphSpec }): ReactNode {
         gap: 12,
         margin: 0,
         border: `1px solid ${tokenVar('--dsw-alias-border-l1')}`,
-        borderRadius: 12,
+        borderRadius: 14,
         background: tokenVar('--dsw-alias-bg-layer-1'),
-        padding: 12,
+        padding: 14,
+        overflow: 'hidden',
       }}
     >
       {spec.title === undefined ? null : (
@@ -296,7 +332,7 @@ function ArchGraphBody({ spec }: { spec: ArchGraphSpec }): ReactNode {
             gridColumn: '1 / -1',
             color: tokenVar('--dsw-alias-label-primary'),
             fontWeight: 600,
-            fontSize: 13,
+            fontSize: 14,
           }}
         >
           {spec.title}
@@ -306,8 +342,21 @@ function ArchGraphBody({ spec }: { spec: ArchGraphSpec }): ReactNode {
         role="group"
         aria-label={spec.title === undefined ? '架构图' : spec.title}
         viewBox={`0 0 ${layout.width} ${layout.height}`}
-        style={{ width: '100%', height: 'auto', maxHeight: 520 }}
+        style={{ width: '100%', height: 'auto', maxHeight: 520, minHeight: 180 }}
       >
+        <defs>
+          <marker
+            id="arch-graph-arrow"
+            viewBox="0 0 8 8"
+            refX="7"
+            refY="4"
+            markerWidth="5"
+            markerHeight="5"
+            orient="auto-start-reverse"
+          >
+            <path d="M 0 0 L 8 4 L 0 8 z" fill={tokenVar('--dsw-alias-border-l2')} />
+          </marker>
+        </defs>
         <g aria-hidden>{edgeNodes}</g>
         {nodeNodes}
       </svg>

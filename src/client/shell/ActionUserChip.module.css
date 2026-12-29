@@ -67,8 +67,11 @@
 .toggleBtn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 2px;
-  padding: 1px 6px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
   border: none;
   border-radius: var(--dsw-radius-sm, 4px);
   background: transparent;

@@ -68,12 +68,13 @@ export const A2uiActionUserChip = memo(function A2uiActionUserChip({
             type="button"
             className={css.toggleBtn}
             aria-expanded={expanded}
+            aria-label={expanded ? msg.chipHidePayload : msg.chipShowPayload}
+            title={expanded ? msg.chipHidePayload : msg.chipShowPayload}
             onClick={(e) => {
               e.stopPropagation()
               setExpanded((v) => !v)
             }}
           >
-            <span>{expanded ? msg.chipHidePayload : msg.chipShowPayload}</span>
             {expanded ? <DshChevronUpIcon size={12} /> : <DshChevronDownIcon size={12} />}
           </button>
         ) : null}

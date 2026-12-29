@@ -88,13 +88,22 @@
 }
 
 .inspectBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
   background: none;
   border: none;
-  padding: 2px 0;
+  padding: 0;
   font: inherit;
-  font-size: 12px;
   white-space: nowrap;
   flex-shrink: 0;
   color: var(--dsw-alias-link, #4d6bfe);
   cursor: pointer;
+  border-radius: var(--dsw-radius-sm, 4px);
+}
+
+.inspectBtn:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.1));
 }

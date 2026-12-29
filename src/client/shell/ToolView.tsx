@@ -18,7 +18,7 @@ import {
   resolveDockBatch,
   resolveSupersededSurfaceIdsAfterCall,
 } from './turn-surfaces.ts'
-import { DshAppsIcon, DshDisclosureRow } from '../ui/primitives.tsx'
+import { DshAppsIcon, DshDisclosureRow, DshSearchIcon } from '../ui/primitives.tsx'
 
 export interface PartialArgsReader {
   text(key: string): string | undefined
@@ -221,8 +221,14 @@ export const A2uiToolView = memo(function A2uiToolView({
         >
           <pre className={css.reason}>{reason}</pre>
           {inspect ? (
-            <button type="button" className={css.inspectBtn} onClick={inspect}>
-              {msg.inspectCall}
+            <button
+              type="button"
+              className={css.inspectBtn}
+              aria-label={msg.inspectCall}
+              title={msg.inspectCall}
+              onClick={inspect}
+            >
+              <DshSearchIcon size={14} />
             </button>
           ) : null}
         </DshDisclosureRow>
@@ -252,8 +258,14 @@ export const A2uiToolView = memo(function A2uiToolView({
         >
           <pre className={css.reason}>{argUi}</pre>
           {inspect ? (
-            <button type="button" className={css.inspectBtn} onClick={inspect}>
-              {msg.inspectCall}
+            <button
+              type="button"
+              className={css.inspectBtn}
+              aria-label={msg.inspectCall}
+              title={msg.inspectCall}
+              onClick={inspect}
+            >
+              <DshSearchIcon size={14} />
             </button>
           ) : null}
         </DshDisclosureRow>
@@ -353,8 +365,14 @@ export const A2uiToolView = memo(function A2uiToolView({
       >
         <pre className={css.reason}>{argUi}</pre>
         {inspect ? (
-          <button type="button" className={css.inspectBtn} onClick={inspect}>
-            {msg.inspectCall}
+          <button
+            type="button"
+            className={css.inspectBtn}
+            aria-label={msg.inspectCall}
+            title={msg.inspectCall}
+            onClick={inspect}
+          >
+            <DshSearchIcon size={14} />
           </button>
         ) : null}
       </DshDisclosureRow>
