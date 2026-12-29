@@ -9,11 +9,12 @@
 - **fork 版本**：`0.5.22`（`package.json` / `package-lock.json`）
 - **上游基线**：`Geekhyt/dsh-genui-a2ui` `v0.5.22`（`9f19782`，含 `v0.5.21` `325cf48`）
 - **工作分支**：`fork/arch-graph`（推送目标 `origin/main`）
-- **远端 main**：`d5f5465`（与本地 HEAD 一致）
+- **远端 main**：与本地 HEAD 一致（以 `git ls-remote origin main` 为准）
 - **合并提交**：`dd67497`（`Merge remote-tracking branch 'upstream/main' into fork/arch-graph`，零冲突）
 - **fork 定制提交**：
   - `c4a28e4` — arch-graph 布局与紧凑按钮等本地视觉改动
   - `d5f5465` — 上调 fork 冷启动预算并同步文档
+  - `3e4b3f4` — 补充维护文档、更新日期与门禁规则（README / README.en / docs/FORK-MAINTENANCE.md）
   - 更早的 fork 提交：`ab038bc`（arch-graph 渲染器）、`c8105d7`（README/同步指南）、`e5668b4` / `7d86b5b`（同步 SOP 与决定）、`603bfe4` / `657e7a4`（v0.5.20 同步合并）
 - **本地 DSH 安装状态**：2026-12-29 已按要求从 desktop profile 卸载（不再安装此插件；仓库与产物保留）。
 
@@ -26,6 +27,8 @@
 | 2026-12-29 | 同步上游 v0.5.21 + v0.5.22 | `dd67497` | 0.5.21：DSH 0.4.0 文件地址/远程主机路由、工具 `host: 'independent'`；0.5.22：输入框 A2UI 按钮显示模式设置（full / icon / hidden） |
 | 2026-12-29 | 提交本地视觉定制 | `c4a28e4` | arch-graph 卡片布局/箭头/换行、A2UI 按钮紧凑化、Ask/Tool 视图调整 |
 | 2026-12-29 | fork 冷启动预算上调 | `d5f5465` | 0.5.22 上游 `lib/client.js` 已占 83.81 kB，加上 arch-graph 薄壳达 86,017 B，超上游 85,000 B 上限；fork 预算调至 **88,000 B / 25,000 B**（仍低于 100 KB 硬顶），并同步更新 `HANDOFF.md` 与本仓库镜像文档的预算表 |
+| 2026-12-29 | 补齐维护文档 | `3e4b3f4` | 新增 `docs/FORK-MAINTENANCE.md`（当前状态、更新日期、更新记录、门禁清单、预算规则、假失败处理、打包回退）；README / README.en 顶部标注同步版本与日期 |
+| 2026-12-29 | 从本地 DSH 卸载插件 | — | 用户准备卸载 DSH；已备份并移除 desktop profile 中的 `dsh-genui-a2ui` 依赖、bundle、lockfile 条目与 `node_modules` 目录，备份在 `C:\Users\C\.dsh\backups\a2ui-uninstall-20261229-170310` |
 
 ## 门禁与更新规则（后续维护必读）
 
