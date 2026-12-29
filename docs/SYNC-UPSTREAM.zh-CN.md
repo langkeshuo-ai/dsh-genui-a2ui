@@ -146,7 +146,7 @@ npm run check:bundle
 
 | 块 | raw 上限 | gzip 上限 | 说明 |
 | --- | --- | --- | --- |
-| `lib/client.js` | **85000 B（85 KB）** | 24000 B | 冷启动块，另有 100 KB 绝对硬顶 |
+| `lib/client.js` | **88000 B（85.9 KB）** | 25000 B | 冷启动块，另有 100 KB 绝对硬顶（上游 85000/24000；fork 含 arch-graph 薄壳，2026-12-29 上调） |
 | `lib/client.runtime.js` | 1145000 B | 292000 B | 懒加载主块，渲染器住这里 |
 | `lib/index.js` | 890000 B | 245000 B | 宿主半 |
 | `lib/client.streaming.js` | 760000 B | 200000 B | 流式渲染 |
