@@ -30,6 +30,7 @@
 | 2026-12-29 | 补齐维护文档 | `3e4b3f4` | 新增 `docs/FORK-MAINTENANCE.md`（当前状态、更新日期、更新记录、门禁清单、预算规则、假失败处理、打包回退）；README / README.en 顶部标注同步版本与日期 |
 | 2026-12-29 | 从本地 DSH 卸载插件 | — | 用户准备卸载 DSH；已备份并移除 desktop profile 中的 `dsh-genui-a2ui` 依赖、bundle、lockfile 条目与 `node_modules` 目录，备份在 `C:\Users\C\.dsh\backups\a2ui-uninstall-20261229-170310` |
 | 2026-12-29 | 输入框 A2UI 开关改为 Claude 星爆图标 | `54c9a57` | `TierControl` 去掉「图标 + A2UI 文字」，改为 28×28 纯图标按钮，图标与提示词增强一致（14px Claude 四芒星爆 `#D97757`，四段圆头描边）；`full` / `icon` 模式均只显示图标，`hidden` 不变；tooltip / aria-label 仍含 A2UI 说明；同步更新 `composer-toggle-settings.dom.spec.tsx` 断言 |
+| 2026-12-29 | 去掉 A2UI 开关图标四周外框 | 见下 | `TierControl.module.css` 去掉 `.triggerOn` / `.triggerOff` 的 `border` 与背景色，只保留图标本身：开启为 `#D97757` 橙色星爆、关闭为灰色星爆；`border-radius: 999px !important` 防止 Claude 风格的 `_trigger` 通用规则把圆角改成 7px；hover 仅变色不加底色，`:focus-visible` 保留键盘焦点环 |
 
 ## 门禁与更新规则（后续维护必读）
 
